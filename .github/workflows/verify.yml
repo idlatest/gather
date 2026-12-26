@@ -1,0 +1,89 @@
+name: Verify Gather
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_USER: gather_test
+          POSTGRES_PASSWORD: ephemeral_ci
+          POSTGRES_DB: gather_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gather_test -d gather_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+      redis:
+        image: redis:7-bookworm
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Run application tests including multi-instance storage
+        env:
+          TEST_DATABASE_URL: postgresql://gather_test:ephemeral_ci@127.0.0.1:5432/gather_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/0
+        run: npm test
+      - run: npm run pilot
+      - name: Build and check onboarding and offline reload in Chrome
+        run: npm run test:browser
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: gather-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Generate throwaway configuration
+        run: |
+          node scripts/create-deployment.mjs https://gather-ci.invalid
+          npm run preflight -- --setup --rehearsal
+          docker compose --env-file .env.compose config --quiet
+          docker compose --env-file .env.compose -f compose.yaml -f compose.https.yaml config --quiet
+      - name: Build and start a clean installation
+        run: docker compose --env-file .env.compose up --detach --build --wait --wait-timeout 150
+      - name: Check production boundaries
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:3200/ | grep -q '<title>'
+          curl --fail --silent --show-error http://127.0.0.1:3200/api/ready | grep -q '"ok":true'
+          curl --fail --silent --show-error http://127.0.0.1:3200/api/workspace | grep -q '"mode":"production"'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3200/api/bootstrap)" = 401
+          docker compose --env-file .env.compose exec -T app sh -ec '
+            test "$(id -u)" != 0
+            test ! -e .env.compose
+            test ! -d .data
+            test ! -d tests
+            test ! -d docs
+          '
+      - name: Remove the isolated test project
+        if: always() && hashFiles('.env.compose') != ''
+        run: docker compose --env-file .env.compose down --volumes

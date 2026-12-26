@@ -1,0 +1,7 @@
+{
+	admin off
+}
+
+{$APP_ORIGIN} {
+	reverse_proxy app:3000
+}

@@ -1,0 +1,130 @@
+.live-indicator,
+.desk-name,
+.live-note,
+.desk-row,
+.live-breakdown li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.live-indicator {
+  color: var(--green);
+  font-size: 12px;
+  font-weight: 600;
+}
+.live-indicator.stale {
+  color: #86511b;
+}
+.live-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  padding: 22px 24px;
+  color: #586a69;
+  font-size: 13px;
+}
+.live-metrics strong {
+  display: block;
+  font-size: clamp(26px, 3.2vw, 40px);
+  letter-spacing: -0.04em;
+  line-height: 1.35;
+  font-weight: 640;
+  color: var(--pine);
+}
+.live-note {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 13px 24px;
+  color: #536860;
+  background: #f4f8f6;
+  font-size: 12px;
+}
+.live-view .panel-title,
+.desk-name,
+.desk-row {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.live-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+  padding: 24px;
+}
+.live-breakdown :is(ul, ol) {
+  margin: 16px 0 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.live-breakdown li {
+  font-size: 13px;
+  padding: 7px 4px 7px 0;
+  gap: 12px;
+}
+.live-breakdown li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.live-breakdown time {
+  font-size: 12px;
+  color: #536561;
+  min-width: 67px;
+}
+.live-breakdown li b {
+  min-width: 30px;
+  text-align: right;
+}
+.live-bars span {
+  border-radius: 4px;
+  background: #eff4f2;
+}
+.live-bars i {
+  min-width: 3px;
+  height: 11px;
+  display: block;
+  background: var(--green);
+  border-radius: 4px;
+}
+.desk-row p,
+.live-breakdown p,
+.desk-name small {
+  display: block;
+  color: #586a69;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.desk-row {
+  justify-content: space-between;
+  padding: 20px 24px;
+  gap: 16px;
+  border-top: 1px solid var(--edge);
+}
+.desk-row > div:first-child {
+  flex: 1 1 240px;
+}
+.desk-row > div:nth-child(2) {
+  min-width: 165px;
+}
+.desk-name small {
+  background: #edf5f2;
+  padding: 2px 8px;
+  border-radius: 8px;
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .live-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .live-breakdown {
+    grid-template-columns: 1fr;
+  }
+  .live-metrics,
+  .live-breakdown,
+  .desk-row,
+  .live-note {
+    padding: 16px;
+  }
+  .desk-row > div:first-child {
+    flex-basis: 100%;
+  }
+}

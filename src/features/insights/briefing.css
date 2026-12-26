@@ -1,0 +1,84 @@
+.ask-reports {
+  display: grid;
+  gap: 15px;
+  overflow-wrap: anywhere;
+}
+.ask-scope,
+.ask-reports form,
+.ask-samples button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ask-reports .ask-scope {
+  color: var(--green);
+  font-weight: 600;
+  font-size: 12px;
+}
+.ask-reports form input {
+  flex: 1;
+  min-width: 0;
+}
+.ask-reports .ask-answer {
+  background: #f2f8f5;
+  border: 1px solid #dbeae1;
+  border-radius: 12px;
+  padding: 16px 18px;
+  font-size: 13px;
+}
+.ask-reports .ask-answer p {
+  color: var(--pine);
+  white-space: pre-line;
+  margin-top: 5px;
+}
+.ask-reports .ask-evidence {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #d5e5dd;
+  color: #455e55;
+  font-size: 12px;
+}
+.ask-reports .ask-help,
+.ask-reports .ask-evidence p {
+  font-size: 12px;
+  color: #536962;
+}
+.ask-samples > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.ask-samples button {
+  padding: 10px 13px;
+  justify-content: space-between;
+  color: #384f48;
+  text-align: left;
+  font-size: 12.5px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+.ask-samples button svg {
+  color: var(--green);
+  flex: none;
+}
+.ask-samples button:is(:hover, [aria-pressed='true']) {
+  border-color: var(--focus);
+  background: #f2f8f5;
+}
+.ask-reports > .btn {
+  justify-self: start;
+  white-space: normal;
+  max-width: 100%;
+}
+@media (max-width: 560px) {
+  .ask-samples > div {
+    grid-template-columns: 1fr;
+  }
+  .ask-reports form .btn {
+    padding-inline: 10px;
+  }
+  .ask-reports form .btn svg {
+    display: none;
+  }
+}

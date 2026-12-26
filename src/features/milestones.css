@@ -1,0 +1,165 @@
+.member-history {
+  border-block: 1px solid var(--edge);
+}
+.history-toggle {
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  align-items: center;
+  padding: 15px 0;
+  font-weight: 620;
+  color: var(--green);
+}
+.history-toggle svg:last-child {
+  margin-left: auto;
+}
+.history-toggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.member-history > .stack {
+  padding: 5px 0 18px;
+}
+.member-history form {
+  background: #f6f9f7;
+  padding: 15px;
+  border-radius: 10px;
+}
+.member-history li {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 16px;
+  font-size: 13px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.member-history li + li {
+  border-top: 1px solid var(--edge);
+}
+.member-history time,
+.member-history small {
+  color: var(--muted);
+}
+.celebrations {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.month-panel {
+  padding: clamp(15px, 2vw, 26px);
+}
+.month-heading,
+.calendar-key,
+.calendar-key span,
+.occasion {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.month-heading h2 {
+  font-size: 17px;
+  margin-right: auto;
+}
+.dates {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 24px 0 16px;
+}
+.dates > span {
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+  padding: 7px 0;
+}
+.dates button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: clamp(45px, 4.7vw, 80px);
+  font-size: 14px;
+  border: 1px solid #ebf0ec;
+  border-radius: 9px;
+  font-weight: 500;
+}
+.dates button:is(:hover, [aria-current='date']) {
+  background: #ecf8f2;
+  color: var(--green);
+  border-color: var(--green);
+}
+.dates button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
+.dates button span {
+  height: 6px;
+  display: flex;
+  gap: 3px;
+}
+.celebrations i {
+  border-radius: 50%;
+  height: 6px;
+  width: 6px;
+  background: #24a780;
+}
+.celebrations .anniversary-dot {
+  background: #d97c48;
+}
+.calendar-key {
+  flex-wrap: wrap;
+  gap: 15px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.occasions .month-heading,
+.occasion {
+  padding: 18px 21px;
+  border-bottom: 1px solid var(--edge);
+}
+.occasion {
+  gap: 13px;
+}
+.occasion:last-child {
+  border: 0;
+}
+.occasion svg {
+  color: #6c8d82;
+  flex: none;
+  margin-left: auto;
+}
+.occasion .person {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day-card {
+  color: var(--green);
+  font-weight: 650;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1070px) {
+  .celebrations {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 500px) {
+  .dates {
+    gap: 2px;
+  }
+  .dates button {
+    min-height: 41px;
+    font-size: 12px;
+  }
+  .occasion {
+    padding: 14px;
+  }
+  .occasion svg {
+    display: none;
+  }
+  .member-history li {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+}

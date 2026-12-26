@@ -1,0 +1,45 @@
+.task-dialog {
+  overflow-wrap: anywhere;
+}
+.task-dialog form[hidden],
+.task-dialog .task-review:empty {
+  display: none;
+}
+.task-dialog label {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-dialog :is(input, select, textarea) {
+  width: 100%;
+}
+.task-dialog .task-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.task-dialog .task-review:has(h3) {
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: #fff3e0;
+  color: #8c561f;
+}
+.task-dialog .task-review small {
+  color: inherit;
+}
+.task-dialog .history-row:first-of-type {
+  margin-top: 8px;
+}
+.task-dialog .history-row:last-child {
+  padding-bottom: 0;
+}
+@media (max-width: 450px) {
+  .task-dialog .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .task-dialog .btn {
+    white-space: normal;
+    max-width: 100%;
+  }
+}

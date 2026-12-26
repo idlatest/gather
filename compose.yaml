@@ -1,0 +1,88 @@
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${GATHER_HTTP_PORT:-3200}:3000'
+    environment:
+      NODE_ENV: production
+      GATHER_MODE: production
+      API_HOST: 0.0.0.0
+      PORT: '3000'
+      APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
+      QR_SECRET: ${QR_SECRET:?Set the persistent card issuing secret}
+      SETUP_CODE: ${SETUP_CODE:-}
+      GATHER_MESSAGE_URL: ${GATHER_MESSAGE_URL:-}
+      GATHER_MESSAGE_TOKEN: ${GATHER_MESSAGE_TOKEN:-}
+      DATABASE_URL: postgresql://gather_app:${GATHER_DB_PASSWORD:?Set the application database password}@postgres:5432/gather
+      REDIS_URL: redis://:${GATHER_REDIS_PASSWORD:?Set a Redis password}@redis:6379/0
+    networks: [web, data]
+
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gather
+      POSTGRES_PASSWORD: ${GATHER_POSTGRES_PASSWORD:?Set the PostgreSQL operator password}
+      GATHER_DB_PASSWORD: ${GATHER_DB_PASSWORD:?Set the application database password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/init-postgres.sql:/docker-entrypoint-initdb.d/10-gather.sql:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$GATHER_DB_PASSWORD" psql -h 127.0.0.1 -U gather_app -d gather
+          -Atqc 'select current_schema()' | grep -qx gather
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 10s
+    networks: [data]
+
+  redis:
+    image: redis:7-bookworm
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${GATHER_REDIS_PASSWORD:?Set a Redis password}
+    # Generate a private config at startup so that the secret is absent from process arguments.
+    command:
+      - sh
+      - -euc
+      - |
+        case "$$REDISCLI_AUTH" in *[!a-fA-F0-9]*|'') exit 1 ;; esac
+        umask 077
+        printf 'requirepass %s\n' "$$REDISCLI_AUTH" > /tmp/gather.conf
+        chown redis:redis /tmp/gather.conf
+        exec docker-entrypoint.sh redis-server /tmp/gather.conf --appendonly yes --appendfsync everysec
+    tmpfs:
+      - /tmp:size=4m,mode=1777
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [data]
+
+networks:
+  web: {}
+  data:
+    internal: true
+
+volumes:
+  postgres-data: {}
+  redis-data: {}

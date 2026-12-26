@@ -1,0 +1,26 @@
+# Only send build inputs. In particular, never send local databases or environment files.
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!components.json
+!server/**/*.ts
+!shared/**/*.ts
+!src/**/*.ts
+!src/**/*.tsx
+!src/**/*.css
+!public/sw.js
+!public/gather.svg
+!public/manifest.webmanifest
+!scripts/render-shell.mjs
+!scripts/precache.mjs
+!scripts/check-shell.mjs
+!tests/**/*.test.ts
+!scripts/check-*browser.mjs
+!scripts/*.ts
+!scripts/init-postgres.sql
+!scripts/container-test.sh
+!scripts/create-deployment.mjs
+!scripts/preflight.mjs

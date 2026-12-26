@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.data/
+.tanstack/
+*.log
+.DS_Store
+coverage/
+*.gather
+*.sqlite*
+*.db
+*.db-*
+*.key
+*.dump
+
+# Local import files and reconciliation reports
+*.csv
+*.xlsx
+*.xls
+*.xlsm

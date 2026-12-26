@@ -1,0 +1,326 @@
+body:has(.kiosk) {
+  overflow: hidden;
+}
+.kiosk {
+  --kiosk-inset: max(clamp(18px, 4vw, 60px), (100vw - 1320px) / 2);
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: radial-gradient(ellipse at 50% 30%, #e4f3ec, transparent 64%), #f4f8f6;
+  color: #1e302a;
+  overflow-wrap: anywhere;
+}
+.kiosk-bar,
+.kiosk-status,
+.kiosk-church,
+.kiosk-actions,
+.kiosk-connection,
+.kiosk-connection strong,
+.kiosk-station,
+.kiosk-reader,
+.kiosk-reader > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kiosk .kiosk-bar,
+.kiosk .kiosk-status {
+  background: #fff;
+  padding: 18px var(--kiosk-inset);
+  justify-content: space-between;
+}
+.kiosk .kiosk-bar {
+  border-bottom: 1px solid var(--edge);
+  padding-top: calc(18px + env(safe-area-inset-top));
+}
+.kiosk-church {
+  font-size: clamp(15px, 1.7vw, 19px);
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+  color: var(--pine);
+}
+.kiosk svg,
+.kiosk img {
+  flex: none;
+}
+.kiosk-church img {
+  height: 42px;
+  max-width: 78px;
+  object-fit: contain;
+}
+.kiosk-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  padding: clamp(20px, 4vh, 54px) 18px;
+  gap: clamp(16px, 3vh, 30px);
+  text-align: center;
+}
+.kiosk-service h1 {
+  font-size: clamp(25px, 4.5vw, 43px);
+  line-height: 1.15;
+  max-width: 22em;
+}
+.kiosk-service p {
+  font-size: clamp(14px, 1.5vw, 16px);
+  color: #566e63;
+  margin-top: 9px;
+}
+.kiosk-card {
+  width: min(100%, 540px);
+  border: 1px solid #dbe8e2;
+  border-radius: 23px;
+  box-shadow:
+    0 14px 70px #183e3210,
+    0 1px 4px #183e3209;
+  background: white;
+  overflow: hidden;
+}
+.kiosk-stage,
+.kiosk-paused {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-items: center;
+  padding: clamp(18px, 3.3vh, 37px) 22px;
+  gap: 18px;
+}
+.kiosk-stage {
+  background: linear-gradient(150deg, #fcfefd, #f3faf6);
+  color: var(--green);
+}
+.kiosk-target {
+  display: grid;
+  place-items: center;
+  width: clamp(78px, 14vh, 124px);
+  aspect-ratio: 1;
+  background: color-mix(in srgb, currentColor 8%, white);
+  border-radius: 26%;
+}
+.kiosk-target svg {
+  width: 55%;
+  height: 55%;
+  stroke-width: 1.65;
+}
+.kiosk-stage .camera {
+  width: min(100%, 370px);
+  background: #142820;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.kiosk-stage .camera video {
+  height: clamp(150px, 28dvh, 290px);
+}
+.kiosk-stage .btn {
+  color: var(--green);
+  min-height: 44px;
+}
+.kiosk-feedback h2,
+.kiosk-paused h2 {
+  font-size: clamp(21px, 3vw, 27px);
+  line-height: 1.2;
+}
+.kiosk-feedback h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+.kiosk-stage .kiosk-feedback p,
+.kiosk-paused p {
+  font-size: 14px;
+  color: #50665d;
+  margin-top: 7px;
+}
+.kiosk-stage.error {
+  background: #fff4f1;
+  color: #a53728;
+}
+.kiosk-stage.duplicate,
+.kiosk-paused {
+  background: #fff7e9;
+  color: #835121;
+}
+.kiosk-stage.confirmed {
+  background: #e1f7ea;
+  color: #0b6445;
+}
+.kiosk-reader {
+  padding: 21px 24px;
+  border-top: 1px solid var(--edge);
+}
+.kiosk-reader > div {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.kiosk-reader > div svg {
+  position: absolute;
+  left: 13px;
+  color: #668679;
+  pointer-events: none;
+}
+.kiosk .kiosk-reader input[type='password'] {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 10px 11px 41px;
+  font:
+    450 16px/1.4 Inter,
+    sans-serif;
+  color: #274237;
+  background: #fff;
+  border: 1px solid #cfded7;
+  border-radius: 10px;
+}
+.kiosk .kiosk-reader input:focus {
+  outline: 3px solid #37a27b27;
+  outline-offset: 0;
+  border-color: var(--green);
+}
+.kiosk-reader .btn {
+  min-height: 46px;
+  padding-inline: 20px;
+}
+.kiosk-manual {
+  font-size: 13px;
+  color: #597066;
+}
+.kiosk .kiosk-status {
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+  flex-wrap: wrap;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+}
+.kiosk-station {
+  color: #54685f;
+  font-weight: 550;
+  gap: 8px;
+}
+.kiosk-connection {
+  color: var(--green);
+  flex-wrap: wrap;
+}
+.kiosk-connection strong {
+  gap: 7px;
+  justify-content: flex-end;
+}
+.kiosk-connection small {
+  margin-top: 2px;
+  text-align: right;
+}
+.kiosk-connection.warning {
+  color: #8f551c;
+}
+@media (max-width: 680px) {
+  .kiosk .kiosk-bar {
+    padding-block: 12px;
+    padding-top: calc(12px + env(safe-area-inset-top));
+  }
+  .kiosk-church {
+    gap: 8px;
+  }
+  .kiosk-church img {
+    max-width: 36px;
+    height: 36px;
+  }
+  .kiosk-actions {
+    gap: 3px;
+  }
+  .kiosk .kiosk-status {
+    font-size: 12px;
+    padding-top: 13px;
+    gap: 10px;
+  }
+  .kiosk-connection {
+    flex: 1 1 auto;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .kiosk-connection strong {
+    justify-content: flex-start;
+  }
+  .kiosk-connection small {
+    text-align: left;
+  }
+}
+@media (max-width: 480px) {
+  .kiosk-main {
+    padding: 19px 12px;
+    gap: 15px;
+  }
+  .kiosk-card {
+    border-radius: 17px;
+  }
+  .kiosk-stage {
+    padding-inline: 12px;
+    gap: 15px;
+  }
+  .kiosk-reader {
+    padding: 16px 13px;
+    gap: 9px;
+  }
+  .kiosk .kiosk-reader input::placeholder {
+    font-size: 13px;
+  }
+  .kiosk-reader .btn {
+    padding-inline: 13px;
+  }
+  .kiosk-manual {
+    max-width: 290px;
+    font-size: 12px;
+  }
+  .kiosk-station {
+    flex-basis: 100%;
+  }
+}
+@media (max-height: 570px) and (min-width: 630px) {
+  .kiosk .kiosk-bar,
+  .kiosk .kiosk-status {
+    padding-block: 9px;
+  }
+  .kiosk-main {
+    padding: 13px;
+    gap: 10px;
+  }
+  .kiosk-service {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 16px;
+  }
+  .kiosk-service h1 {
+    font-size: 22px;
+  }
+  .kiosk-service p {
+    margin-top: 0;
+  }
+  .kiosk-stage {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 16px;
+    padding: 12px 18px;
+  }
+  .kiosk-stage > :first-child {
+    grid-row: 1/3;
+  }
+  .kiosk-stage .camera {
+    width: 180px;
+  }
+  .kiosk-stage .camera video {
+    height: 138px;
+  }
+  .kiosk-feedback h2 {
+    font-size: 18px;
+  }
+  .kiosk-stage .kiosk-feedback p {
+    font-size: 13px;
+  }
+  .kiosk-reader {
+    padding-block: 10px;
+  }
+}

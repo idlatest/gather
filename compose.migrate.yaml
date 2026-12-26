@@ -1,0 +1,27 @@
+# Load this file only for a one-time transfer into an empty database.
+services:
+  migrate:
+    build:
+      context: .
+      target: migration
+    environment:
+      GATHER_DATA_DIR: /source
+      QR_SECRET: ${QR_SECRET:?Set the original card issuing secret}
+      DATABASE_URL: postgresql://gather_app:${GATHER_DB_PASSWORD:?Set the application database password}@postgres:5432/gather
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+    volumes:
+      - type: bind
+        source: ${GATHER_SOURCE:?Set the restored backup directory}
+        target: /source
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

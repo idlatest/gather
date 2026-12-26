@@ -1,0 +1,177 @@
+.bulk-dialog,
+.bulk-controls {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.bulk-dialog [role='alert'] {
+  color: #aa3333;
+}
+.bulk-options {
+  min-width: 0;
+}
+.bulk-filters {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.bulk-filters .search-field {
+  width: 100%;
+  min-width: 0;
+}
+.bulk-choice,
+.bulk-controls .actions {
+  display: flex;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bulk-choice strong {
+  font-size: 13px;
+}
+.bulk-choice .btn-primary,
+.bulk-controls .btn-primary {
+  margin-left: auto;
+}
+.bulk-options .bulk-choice {
+  margin-block: 11px;
+}
+.bulk-list {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dialog-inner .bulk-list label {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  cursor: pointer;
+  padding: 9px 13px;
+  min-height: 43px;
+  overflow-wrap: anywhere;
+}
+.bulk-list label:has(:checked) {
+  background: #f1f8f5;
+}
+.bulk-list label + label {
+  border-top: 1px solid #eef1ef;
+}
+.bulk-list input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.bulk-list label small {
+  font-weight: 450;
+  color: #65716e;
+}
+.bulk-list label span small {
+  white-space: nowrap;
+  margin-left: 5px;
+}
+.bulk-list label > small {
+  margin-left: auto;
+  text-align: right;
+}
+.bulk-list .pagination {
+  padding: 9px 13px;
+}
+.bulk-dialog progress {
+  height: 9px;
+  flex: 1;
+  min-width: 100px;
+  accent-color: var(--green);
+}
+.bulk-prints {
+  border-radius: 10px;
+  background: #edf0ef;
+  overflow: auto;
+  max-height: 56dvh;
+  padding: 16px;
+}
+.bulk-sheet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-inline: auto;
+}
+.bulk-sheet + .bulk-sheet {
+  margin-top: 22px;
+}
+.bulk-sheet h3 {
+  grid-column: 1/-1;
+  font-size: 12px;
+  color: #51605c;
+  text-align: center;
+}
+.bulk-card {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 86 / 54;
+  font-family: Inter, sans-serif;
+}
+@media screen and (max-width: 540px) {
+  .bulk-filters,
+  .bulk-sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bulk-choice .btn-primary,
+  .bulk-controls .btn-primary {
+    width: 100%;
+  }
+  .bulk-list label > small {
+    display: none;
+  }
+}
+@page membership-sheets {
+  size: A4 portrait;
+  margin: 8mm;
+}
+@media print {
+  body:has(.bulk-dialog) > :not(.dialog-panel:has(.bulk-prints)),
+  .bulk-dialog .bulk-controls,
+  .bulk-sheet h3,
+  .dialog-panel:has(.bulk-dialog) .dialog-top {
+    display: none !important;
+  }
+  html:has(.bulk-dialog),
+  body:has(.bulk-dialog),
+  .dialog-panel:has(.bulk-prints),
+  .dialog-inner:has(.bulk-prints),
+  .bulk-dialog,
+  .bulk-prints {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    page: membership-sheets;
+  }
+  .bulk-prints .bulk-sheet {
+    grid-template-columns: 86mm 86mm;
+    grid-auto-rows: 54mm;
+    gap: 2mm 6mm;
+    margin: 0 auto;
+    width: 178mm;
+    align-content: start;
+    break-after: page;
+    break-inside: avoid;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .bulk-sheet:last-child {
+    break-after: auto;
+  }
+  .bulk-card {
+    width: 86mm;
+    height: 54mm;
+    break-inside: avoid;
+  }
+}

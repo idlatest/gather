@@ -1,0 +1,134 @@
+.retention-panel .toolbar > div {
+  flex: 1 1 235px;
+}
+.retention-panel .toolbar label,
+.return-rate h3,
+.return-rate > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.retention-panel .toolbar label {
+  font-size: 13px;
+  color: #526362;
+  font-weight: 530;
+}
+.retention-panel .panel-title {
+  flex-wrap: wrap;
+}
+.return-rates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--edge);
+}
+.return-rate {
+  padding: 20px 23px;
+}
+.return-rate + .return-rate {
+  border-left: 1px solid var(--edge);
+}
+.return-rate > div {
+  gap: 18px;
+  margin: 10px 0 6px;
+  min-height: 48px;
+}
+.return-rate b {
+  font-weight: 670;
+  font-size: clamp(28px, 3.5vw, 38px);
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+}
+.return-rate span {
+  max-width: 250px;
+  font-size: 13px;
+  color: #425652;
+}
+.return-rate b,
+.return-rate svg {
+  color: var(--return-color);
+}
+.retention-panel .members {
+  --return-color: var(--green);
+}
+.retention-panel .visitors {
+  --return-color: #6952a7;
+}
+.return-caption,
+.return-notes {
+  font-size: 12.5px;
+  color: #536460;
+  padding: 0 23px 16px;
+}
+.return-notes {
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+  background: #f9fbfa;
+}
+.return-notes p + p {
+  margin-top: 6px;
+}
+.return-months li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 76px minmax(70px, 1fr) 50px minmax(185px, 25%);
+  gap: 16px;
+  padding: 13px 23px;
+  border-top: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.return-months time {
+  font-weight: 560;
+}
+.return-months b {
+  color: var(--return-color);
+  text-align: right;
+}
+.return-months li > div {
+  padding-left: 8px;
+}
+.return-bar,
+.return-bar i {
+  height: 10px;
+  border-radius: 999px;
+}
+.return-bar {
+  background: #edf1f2;
+}
+.return-bar i {
+  display: block;
+  background: var(--return-color);
+}
+@media (max-width: 730px) {
+  .return-rates {
+    grid-template-columns: 1fr;
+  }
+  .return-rate + .return-rate {
+    border: 0;
+    border-top: 1px solid var(--edge);
+  }
+  .return-rate,
+  .return-notes,
+  .return-months li {
+    padding: 16px;
+  }
+  .return-caption {
+    padding-inline: 16px;
+  }
+  .return-months li {
+    grid-template-columns: 70px minmax(0, 1fr) 44px;
+    gap: 8px;
+  }
+  .return-months li > div {
+    grid-column: 1/-1;
+    padding: 0;
+    font-size: 12px;
+    color: #526362;
+  }
+  .return-months small {
+    display: inline;
+  }
+  .return-months small::before {
+    content: ' · ';
+  }
+}

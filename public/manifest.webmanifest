@@ -1,0 +1,9 @@
+{
+  "name": "Gather Church Management",
+  "short_name": "Gather",
+  "start_url": "/#attendance",
+  "display": "standalone",
+  "theme_color": "#123d35",
+  "background_color": "#f6f8f8",
+  "icons": [{ "src": "/gather.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

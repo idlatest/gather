@@ -1,0 +1,139 @@
+import 'fake-indexeddb/auto'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { JSDOM } from 'jsdom'
+import { Resvg } from '@resvg/resvg-js'
+import jsQR from 'jsqr'
+import { createHash } from 'node:crypto'
+import { createApp } from '../server/app'
+import type { Bootstrap } from '../shared/types'
+
+test('admin workspace loads real reports, issues cards, assigns care and reconciles a manual check-in', async (t) => {
+  const app = await createApp({ sqlitePath: ':memory:', env: { NODE_ENV: 'test', GATHER_MODE: 'demo' } })
+  t.after(() => app.close())
+  const { window } = new JSDOM('<html><body></body></html>', {
+    url: 'http://localhost/',
+    pretendToBeVisual: true,
+  })
+  window.scrollTo = () => {}
+  Object.assign(globalThis, { window })
+  for (const key of [
+    'document',
+    'location',
+    'navigator',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'Node',
+    'EventTarget',
+    'Element',
+    'ShadowRoot',
+    'NodeFilter',
+    'MutationObserver',
+    'CustomEvent',
+    'FormData',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+  ] as const) {
+    Object.defineProperty(globalThis, key, { value: window[key], configurable: true })
+  }
+  let connected = true
+  Object.defineProperty(window.navigator, 'onLine', { get: () => connected })
+  const cookies: Record<string, string> = {}
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (!connected) throw new TypeError('Offline')
+    const reply = await app.inject({
+      method: init.method as 'POST' | 'GET' | 'PATCH',
+      url,
+      cookies,
+      headers: init.headers as Record<string, string>,
+      payload: init.body as string,
+    })
+    for (const cookie of reply.cookies) cookies[cookie.name] = cookie.value
+    return new Response(reply.body, { status: reply.statusCode })
+  })
+
+  const { createElement } = await import('react')
+  const { render, screen, act, cleanup, waitFor, within, configure } =
+    await import('@testing-library/react')
+  const { default: userEvent } = await import('@testing-library/user-event')
+  const { ChurchApp } = await import('../src/ChurchApp')
+  configure({ asyncUtilTimeout: 4000 })
+  const user = userEvent.setup({ document: window.document })
+  const button = (name: string) => screen.getByRole('button', { name })
+  const network = (online: boolean) =>
+    act(() => {
+      connected = online
+      window.dispatchEvent(new window.Event(online ? 'online' : 'offline'))
+    })
+  t.after(() => {
+    cleanup()
+    window.close()
+  })
+
+  render(createElement(ChurchApp))
+  await screen.findByText('Attendance trends')
+  assert.ok(screen.getByRole('button', { name: /Total members 260/ }))
+  assert.ok(screen.getByText('Member engagement'))
+  await user.click(button('Members'))
+  await user.type(screen.getByPlaceholderText(/Search by name, ID/), 'CH-000001')
+  await user.click(button('View profile'))
+  const profile = await screen.findByRole('dialog', { name: 'Member profile' })
+  assert.ok(within(profile).getByText('Emmanuel Sunday'))
+  await user.click(button('Membership card'))
+  const card = await screen.findByRole('dialog', { name: 'Membership card' })
+  await waitFor(() => assert.ok(card.querySelector('.membership-card svg path')))
+  // Decode the exact rendered card with the same decoder as the camera. Its only
+  // payload must match the credential hash on the issuing station's roster.
+  const vector = card.querySelector('.membership-card svg')!
+  const graphic = new Resvg(new window.XMLSerializer().serializeToString(vector)).render()
+  const decoded = jsQR(new Uint8ClampedArray(graphic.pixels), graphic.width, graphic.height)
+  assert.ok(decoded)
+  assert.match(decoded.data, /^[\w-]{43}$/)
+  const roster = (await app.inject({ url: '/api/bootstrap', cookies })).json<Bootstrap>()
+  assert.equal(
+    createHash('sha256').update(decoded.data).digest('hex'),
+    roster.members.find((m) => m.id === 'CH-000001')?.qrHash,
+  )
+  assert.equal((button('Print card') as HTMLButtonElement).disabled, false)
+  await user.click(button('Close'))
+
+  await user.click(button('View profile'))
+  await user.click(button('Assign follow-up'))
+  const task = await screen.findByRole('dialog', { name: 'Assign follow-up' })
+  await user.type(within(task).getByLabelText('Reason'), 'Welcome call')
+  await user.selectOptions(within(task).getByLabelText(/Follow-up officer/), 'care')
+  await user.click(within(task).getByRole('button', { name: 'Assign follow-up' }))
+  await screen.findByText('Follow-up assigned.')
+
+  await user.click(button('Attendance'))
+  network(false)
+  await screen.findByText('Attendance officer')
+  await user.click(button('Manual check-in'))
+  await user.type(screen.getByPlaceholderText(/Enter a name or member ID/), 'CH-000001')
+  await user.click(button('Check in'))
+  await screen.findByText(/Saved on this device/)
+  assert.ok(screen.getByText('Pending'))
+  cleanup()
+  render(createElement(ChurchApp))
+  await screen.findByText('Pending')
+  network(true)
+  await screen.findByText('Church administrator')
+  await screen.findByText('All synced')
+  await user.click(button('Manual check-in'))
+  await user.type(screen.getByPlaceholderText(/Enter a name or member ID/), 'CH-000001')
+  assert.equal((button('Present') as HTMLButtonElement).disabled, true)
+  const source = (await app.inject({ url: '/api/bootstrap', cookies })).json<Bootstrap>()
+  const service = (screen.getByLabelText('Service') as HTMLSelectElement).value
+  assert.equal(
+    source.attendance.filter((r) => r.eventId === service && r.memberId === 'CH-000001').length,
+    1,
+  )
+  assert.ok(
+    source.tasks.some(
+      (task) =>
+        task.memberId === 'CH-000001' && task.reason === 'Welcome call' && task.officer === 'care',
+    ),
+  )
+})

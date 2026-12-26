@@ -1,0 +1,224 @@
+.org .brand-mark {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  flex: none;
+}
+.workspace[style*='--green'] .sidebar {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--green) 78%, black),
+    color-mix(in srgb, var(--green) 55%, black)
+  );
+}
+.workspace[style*='--green'] .nav-item[aria-current] {
+  background: color-mix(in srgb, var(--green) 14%, white);
+  color: color-mix(in srgb, var(--green) 70%, black);
+}
+.workspace .btn-primary {
+  border-color: var(--green);
+}
+.workspace .btn-primary:hover {
+  background: color-mix(in srgb, var(--green) 83%, black);
+}
+.member-portrait {
+  object-fit: cover;
+  background: white;
+}
+.photo-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  width: 100%;
+  background: #f4f8f6;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.photo-review > div {
+  flex: 1 1 188px;
+}
+.photo-review img {
+  width: 90px;
+  height: 90px;
+  border-radius: 14px;
+}
+.photo-review p {
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.artwork-error,
+.branding-controls p.artwork-error {
+  color: #a22b31;
+  font-size: 13px;
+  width: 100%;
+}
+.branding-panel > summary {
+  list-style: none;
+  padding: 20px 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.branding-panel > summary::-webkit-details-marker {
+  display: none;
+}
+.branding-panel > summary svg {
+  color: var(--green);
+  flex: none;
+}
+.branding-panel > summary svg:last-child {
+  margin-left: auto;
+}
+.branding-panel[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.branding-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(240px, 1fr);
+  padding: 0 24px 24px;
+  gap: 20px;
+}
+.branding-controls {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  font-size: 13px;
+}
+.branding-controls :is(legend, h3, label) {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.branding-controls p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.brand-upload p {
+  margin: 4px 0 12px;
+}
+.branding-controls label {
+  display: grid;
+  gap: 8px;
+}
+.branding-controls label.brand-check {
+  display: flex;
+  align-items: center;
+}
+.brand-check + p {
+  margin-top: -10px;
+}
+.branding-color > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 9px;
+}
+.branding-color button {
+  display: grid;
+  place-items: center;
+  color: white;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+}
+.branding-color button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 3px #66766f;
+}
+.brand-preview {
+  padding: 20px;
+  display: grid;
+  gap: 13px;
+  justify-items: center;
+  align-content: center;
+  border-radius: 12px;
+  background: #f4f7f6;
+}
+.brand-preview small {
+  color: var(--muted);
+}
+.brand-preview .card-design {
+  background: white;
+  padding: 19px;
+  width: min(100%, 232px);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px #1931260d;
+}
+.brand-preview .card-design h3 {
+  font-size: 15px;
+}
+.brand-preview .card-design > svg {
+  margin: 14px auto;
+}
+.brand-preview .card-design .card-logo {
+  width: 38px;
+  height: 38px;
+}
+.brand-preview .card-design .card-owner {
+  gap: 10px;
+}
+.card-design,
+.membership-card.card-design {
+  border: 1px solid #dce3e0;
+  border-top: 6px solid currentColor;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: white;
+}
+.membership-card.card-design {
+  padding: 22px 19px;
+}
+.membership-card.card-design > h3 {
+  font-weight: 650;
+  font-size: 18px;
+}
+.card-design .card-logo {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 9px;
+}
+.card-design .card-owner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  justify-content: center;
+}
+.card-owner:has(img, svg) {
+  text-align: left;
+}
+.card-design .card-owner img {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  flex: none;
+}
+.card-design .card-note {
+  margin-top: 16px;
+  padding-top: 12px;
+  font-size: 12px;
+  border-top: 1px solid var(--edge);
+  white-space: pre-wrap;
+}
+@media (max-width: 730px) {
+  .branding-panel > summary {
+    padding: 18px;
+  }
+  .branding-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 18px 18px;
+  }
+  .branding-grid .branding-controls input {
+    font-size: 16px;
+  }
+}
+@media print {
+  body:has(.membership-card) .dialog-panel,
+  body:has(.membership-card) .dialog-inner {
+    max-height: none;
+    overflow: visible;
+  }
+}

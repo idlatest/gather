@@ -1,0 +1,139 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import { Resvg } from '@resvg/resvg-js'
+import jsQR from 'jsqr'
+import type { Bootstrap, Member } from '../shared/types'
+import type { ContextValue } from '../src/components/common'
+import type { Station } from '../src/lib/use-station'
+import { summarize } from '../src/lib/analytics'
+
+test('bulk print keeps filtered selections across pages, prevents partial printing and fits ten scannable cards per sheet', async (t) => {
+  const { window } = new JSDOM('<html><body></body></html>', {
+    url: 'http://localhost/',
+    pretendToBeVisual: true,
+  })
+  Object.assign(globalThis, { window })
+  for (const key of [
+    'document',
+    'location',
+    'navigator',
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLTextAreaElement',
+    'Node',
+    'EventTarget',
+    'Element',
+    'ShadowRoot',
+    'NodeFilter',
+    'MutationObserver',
+    'CustomEvent',
+    'FormData',
+    'getComputedStyle',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+  ] as const)
+    Object.defineProperty(globalThis, key, { value: window[key], configurable: true })
+  const { createElement: h } = await import('react')
+  const { render, screen, cleanup, fireEvent } = await import('@testing-library/react')
+  const { WorkspaceContext } = await import('../src/components/common')
+  const { BulkCards } = await import('../src/features/branding/BulkCards')
+  t.after(() => {
+    cleanup()
+    window.close()
+  })
+  const members = Array.from({ length: 24 }, (_, n): Member => ({
+    id: 'CH-' + String(n + 1).padStart(6, '0'),
+    firstName: 'Member',
+    surname: 'Example',
+    registrationType: n === 21 ? 'First-Time Visitor' : 'Existing Member',
+    registrationDate: '2024-01-01',
+    status: n === 21 ? 'Visitor' : n === 22 ? 'Exited' : n === 23 ? 'Transferred' : 'Active Member',
+    department: n === 0 ? 'Choir' : 'Media',
+  }))
+  const data: Bootstrap = {
+    members,
+    user: { id: 'owner', role: 'system', name: 'Owner' },
+    demo: false,
+    expiresAt: Date.now() + 3600000,
+    events: [],
+    tasks: [],
+    audit: [],
+    officers: [],
+    attendance: [],
+    branding: { revision: 'one', cardPhoto: false, accent: '#116953', cardNote: 'Gather' },
+  }
+  const context: ContextValue = {
+    data,
+    stats: summarize(data),
+    admin: true,
+    manageCare: true,
+    church: 'Community Church',
+    station: { online: true } as Station,
+    go() {},
+    open() {},
+    close() {},
+    notify() {},
+    selectedEvent: '',
+    setSelectedEvent() {},
+  }
+  const print = t.mock.method(window, 'print', () => {})
+  const requests: string[][] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/cards/batch')
+    const { ids } = JSON.parse(init.body as string)
+    requests.push(ids)
+    if (requests.length === 2) return Response.json({ error: 'Server offline' }, { status: 503 })
+    return Response.json({
+      cards: ids.map((id: string) => ({ id, name: 'Member Example', token: 'opaque-' + id })),
+      brandingRevision: 'one',
+    })
+  })
+  const view = (value: ContextValue) =>
+    h(
+      WorkspaceContext.Provider,
+      { value },
+      h(BulkCards, { query: '', unit: 'Choir', filter: 'All people', onClose() {} }),
+    )
+  const { rerender } = render(view(context))
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  click('Select matches')
+  click('Reset filters')
+  assert.equal(screen.getByText('21 matches').textContent, '21 matches')
+  click('Next page')
+  click('Select matches')
+  click('Prepare cards')
+  await screen.findByText('Server offline')
+  assert.equal(window.document.querySelectorAll('.bulk-card').length, 0)
+  click('Prepare cards')
+  await screen.findByRole('button', { name: 'Print A4 sheets' })
+  assert.deepEqual(
+    requests.map((items) => items.length),
+    [20, 1, 20, 1],
+  )
+  const sheets = Array.from(window.document.querySelectorAll('.bulk-sheet'))
+  assert.deepEqual(
+    sheets.map((sheet) => sheet.querySelectorAll('.bulk-card').length),
+    [10, 10, 1],
+  )
+  const card = sheets[0]!.querySelector('.bulk-card')!
+  const xml = new window.XMLSerializer().serializeToString(card)
+  const image = new Resvg(xml).render()
+  const decoded = jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)
+  assert.equal(decoded?.data, 'opaque-CH-000001')
+  click('Print A4 sheets')
+  assert.equal(print.mock.callCount(), 1)
+  const changed = members.map((m, i) => (i === 0 ? { ...m, qrHash: 'new' } : m))
+  rerender(view({ ...context, data: { ...data, members: changed } }))
+  assert.equal(window.document.querySelectorAll('.bulk-card').length, 0)
+  assert.equal(
+    (screen.getByRole('button', { name: 'Print A4 sheets' }) as HTMLButtonElement).disabled,
+    true,
+  )
+  click('Change selection')
+  click('Clear selection')
+  assert.equal(
+    (screen.getByRole('button', { name: 'Prepare cards' }) as HTMLButtonElement).disabled,
+    true,
+  )
+})

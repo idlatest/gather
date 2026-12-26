@@ -1,0 +1,534 @@
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
+import type { Member, MemberInput, OrgUnit, OrgKind } from '../../../shared/types'
+import { duplicateReason, memberNameKey } from '../../../shared/dedup'
+import {
+  channels,
+  cleanInput,
+  initialValues,
+  maritalStatuses,
+  memberTypes,
+  similarName,
+  statuses,
+  textLimit,
+  today,
+  validate,
+  visitorTypes,
+  type Errors,
+} from './member'
+import { Dialog } from './Dialog'
+
+export { ImportDialog } from './ImportDialog'
+
+type Props = {
+  members: Member[]
+  units?: OrgUnit[]
+  initial?: Member
+  visitor?: boolean
+  convertVisitor?: boolean
+  selfService?: boolean
+  onSave: (data: MemberInput) => Promise<void>
+  onClose: () => void
+}
+
+type TextField = Exclude<keyof MemberInput, 'consent' | 'contactConsent'>
+type FieldOptions = {
+  required?: boolean
+  type?: 'date' | 'tel' | 'email'
+  options?: readonly string[]
+  suggestions?: string[]
+  hint?: string
+  wide?: boolean
+}
+const steps = ['Personal details', 'Church & care', 'Declaration']
+const finalFields = new Set(['consent', 'contactConsent', 'signature', 'signedDate', 'reason'])
+const adminFields = new Set([
+  'registrationType',
+  'registrationDate',
+  'status',
+  'department',
+  'committee',
+  'fellowship',
+  'zone',
+  'branch',
+  'household',
+  'relationship',
+  'baptismYear',
+])
+const churchFields = new Set([
+  'baptismYear',
+  'branch',
+  'department',
+  'committee',
+  'zone',
+  'fellowship',
+  'household',
+  'relationship',
+  'occupation',
+  'skills',
+  'emergencyName',
+  'emergencyRelationship',
+  'emergencyPhone',
+])
+
+function stepOf(key: string) {
+  return finalFields.has(key) ? 2 : churchFields.has(key) ? 1 : 0
+}
+
+export function RegistrationDialog({
+  members,
+  units,
+  initial,
+  visitor,
+  convertVisitor,
+  selfService,
+  onSave,
+  onClose,
+}: Props) {
+  const converting = convertVisitor && initial?.status === 'Visitor' && !selfService
+  const [value, setValue] = useState<MemberInput>(() => {
+    const values = initialValues(initial, visitor)
+    if (!converting) return values
+    return {
+      ...values,
+      registrationType: 'New Member',
+      status: 'New Member',
+      registrationDate: today(),
+      consent: false,
+      contactConsent: false,
+      signature: undefined,
+      signedDate: undefined,
+      reason: 'Visitor registered as a member',
+    }
+  })
+  const [step, setStep] = useState(0)
+  const [errors, setErrors] = useState<Errors>({})
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [reviewed, setReviewed] = useState('')
+  const body = useRef<HTMLDivElement>(null)
+  const focusAfterStep = useRef<string | null>(null)
+  const short = value.status === 'Visitor'
+  const final = short || step === 2
+  const options = useMemo(() => {
+    const list = (key: OrgKind) =>
+      Array.from(
+        new Set([
+          ...members.map((m) => m[key]).filter((x): x is string => !!x),
+          ...(units ?? []).filter((u) => u.kind === key).map((u) => u.name),
+        ]),
+      ).sort()
+    return {
+      branch: list('branch'),
+      department: list('department'),
+      fellowship: list('fellowship'),
+      zone: list('zone'),
+      committee: list('committee'),
+      household: list('household'),
+    }
+  }, [members, units])
+
+  const { firstName, surname, phone, email } = value
+  const match = useMemo(() => {
+    const identity = { firstName, surname, phone, email }
+    const key = memberNameKey(identity)
+    let similar: Member | undefined
+    const hits: { person: Member; reason: string }[] = []
+    for (const person of members) {
+      if (person.id === initial?.id) continue
+      const reason = duplicateReason(identity, person, initial)
+      if (reason) hits.push({ person, reason })
+      if (
+        firstName &&
+        surname &&
+        !similar &&
+        (!initial || key !== memberNameKey(initial)) &&
+        similarName(key, memberNameKey(person))
+      )
+        similar = person
+    }
+    if (!hits.length && !similar) return null
+    const hardBlock = hits.some((hit) => hit.reason === 'email') || (!!selfService && hits.length > 0)
+    const exact = hits.length > 0
+    if (!exact && similar) hits.push({ person: similar, reason: 'similar name' })
+    return {
+      hits,
+      exact,
+      hardBlock,
+      key: JSON.stringify([key, phone, email, hits.map((hit) => hit.person.id)]),
+    }
+  }, [firstName, surname, phone, email, members, initial, selfService])
+
+  useLayoutEffect(() => {
+    const area = body.current
+    const focus = focusAfterStep.current
+    if (!area || focus === null) return
+    focusAfterStep.current = null
+    area.scrollTop = 0
+    const target = focus ? area.querySelector<HTMLElement>(`[name="${focus}"]`) : area
+    target?.focus()
+  })
+
+  function move(next: number, focus = '') {
+    focusAfterStep.current = focus
+    setStep(next)
+  }
+
+  function update(key: keyof MemberInput, item: string | boolean) {
+    setMessage('')
+    const identityChanged = ['firstName', 'surname', 'phone', 'email'].includes(key)
+    if (identityChanged) setReviewed('')
+    setErrors((old) => ({
+      ...old,
+      [key]: undefined,
+      ...(identityChanged && { firstName: undefined, duplicateOverrideReason: undefined }),
+    }))
+    setValue((current) => {
+      const next = { ...current, [key]: item }
+      if (identityChanged) delete next.duplicateOverrideReason
+      if (key === 'registrationType') {
+        next.status = String(item).endsWith('Visitor')
+          ? 'Visitor'
+          : item === 'New Member'
+            ? 'New Member'
+            : 'Active Member'
+        if ((current.status === 'Visitor') !== (next.status === 'Visitor')) {
+          // A visitor's earlier declaration only covers visits. Do not reuse it
+          // when that person signs up for membership.
+          next.consent = false
+          next.contactConsent = false
+          delete next.signature
+          delete next.signedDate
+          if (next.status === 'Visitor') {
+            const { firstName, surname, phone, email, preferredChannel, reason, registrationType } = next
+            return {
+              ...initialValues(initial, true),
+              firstName,
+              surname,
+              phone,
+              email,
+              preferredChannel,
+              reason,
+              registrationType,
+            }
+          }
+          next.registrationDate = today()
+        }
+      }
+      if (key === 'consent' && item && !current.signedDate) next.signedDate = today()
+      return next
+    })
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (busy) return
+    const data = cleanInput(value)
+    const issues = validate(data, !!initial)
+    if (!match?.exact) delete data.duplicateOverrideReason
+    if (match?.hardBlock || (match && reviewed !== match.key))
+      issues.firstName = `The ${match.hits[0].reason} matches another record. Check ${match.hits[0].person.id} before continuing.`
+    else if (match?.exact && (data.duplicateOverrideReason?.length ?? 0) < 8)
+      issues.duplicateOverrideReason = 'Explain the exception in at least 8 characters.'
+    const visible = Object.entries(issues).filter(([key]) => final || stepOf(key) <= step)
+    setErrors(Object.fromEntries(visible))
+    if (visible.length) {
+      const [key] = visible[0]!
+      move(short ? 0 : stepOf(key), key)
+      return
+    }
+    if (!final) return move(step + 1)
+    setBusy(true)
+    try {
+      await onSave(data)
+      onClose()
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Unable to save. Check the connection and try again.',
+      )
+      setBusy(false)
+    }
+  }
+
+  function field(key: TextField, label: string, cfg: FieldOptions = {}) {
+    const common = {
+      name: key,
+      value: value[key] ?? '',
+      required: cfg.required,
+      disabled: selfService && adminFields.has(key),
+      'aria-invalid': !!errors[key],
+      'aria-describedby': errors[key] ? `error-${key}` : undefined,
+      onChange: (e: { target: { value: string } }) => update(key, e.target.value),
+    }
+    return (
+      <label className={cfg.wide ? 'reg-field reg-wide' : 'reg-field'}>
+        <span>
+          {label}
+          {cfg.required ? <b> *</b> : null}
+        </span>
+        {cfg.options ? (
+          <select {...common}>
+            {!cfg.required && <option value="">Select</option>}
+            {cfg.options.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            {...common}
+            type={cfg.type ?? 'text'}
+            max={cfg.type === 'date' ? today() : undefined}
+            maxLength={textLimit(key)}
+            placeholder={cfg.hint}
+            list={cfg.suggestions ? `list-${key}` : undefined}
+          />
+        )}
+        {cfg.suggestions && (
+          <datalist id={`list-${key}`}>
+            {cfg.suggestions.map((option) => (
+              <option key={option} value={option} />
+            ))}
+          </datalist>
+        )}
+        {errors[key] && (
+          <small id={`error-${key}`} className="reg-error">
+            {errors[key]}
+          </small>
+        )}
+      </label>
+    )
+  }
+
+  return (
+    <Dialog
+      title={
+        converting
+          ? 'Register as member'
+          : initial
+            ? 'Edit profile'
+            : short
+              ? 'Register visitor'
+              : 'Add member'
+      }
+      description={
+        initial
+          ? `${initial.firstName} ${initial.surname} · ${initial.id}`
+          : short
+            ? 'Record a visit with just the essentials.'
+            : 'Complete the required fields marked with an asterisk.'
+      }
+      busy={busy}
+      onClose={onClose}
+    >
+      <form className="reg-form" onSubmit={submit} noValidate autoComplete="off">
+        {!short && (
+          <ol className="reg-steps">
+            {steps.map((label, i) => (
+              <li key={label} aria-current={step === i ? 'step' : undefined} data-done={i < step}>
+                <span>{step > i ? <Check size={14} /> : i + 1}</span>
+                {label}
+              </li>
+            ))}
+          </ol>
+        )}
+        <div className="reg-body" tabIndex={-1} ref={body}>
+          <fieldset className="reg-grid" disabled={busy}>
+            {converting && step === 0 && (
+              <p className="reg-wide reg-info">
+                Keep this visitor’s ID, attendance and follow-up history. Confirm the joining date and
+                collect a new declaration and contact preferences.
+              </p>
+            )}
+            {selfService && !final && (
+              <p className="reg-wide reg-info">
+                Contact an administrator to update membership details or assignments.
+              </p>
+            )}
+            {step === 0 && (
+              <>
+                {field('registrationType', 'Registration type', {
+                  required: true,
+                  options:
+                    initial?.status === 'Visitor' && !converting
+                      ? [...visitorTypes, ...memberTypes]
+                      : short
+                        ? visitorTypes
+                        : memberTypes,
+                })}
+                {field('registrationDate', 'Registration date', { type: 'date', required: true })}
+                {field('firstName', 'First name', { required: true })}
+                {field('surname', 'Surname', { required: true })}
+                {!short && (
+                  <>
+                    {field('middleName', 'Middle name')}
+                    {field('status', 'Membership status', { options: statuses, required: true })}
+                    {field('gender', 'Gender', { options: ['Male', 'Female'] })}
+                    {field('dob', 'Date of birth', { type: 'date' })}
+                    {field('maritalStatus', 'Marital status', { options: maritalStatuses })}
+                    {field('anniversary', 'Wedding anniversary', { type: 'date' })}
+                    <h3 className="reg-wide">Contact information</h3>
+                  </>
+                )}
+                {field('phone', 'Primary phone', { type: 'tel' })}
+                {field('email', 'Email address', { type: 'email' })}
+                {match && (
+                  <div className="reg-wide reg-warning" role="status">
+                    {match.hits.map(({ person, reason }) => (
+                      <p key={person.id}>
+                        <strong>
+                          {person.firstName} {person.surname} ({person.id})
+                        </strong>{' '}
+                        · {reason}
+                      </p>
+                    ))}
+                    {match.hardBlock ? (
+                      <p>
+                        {selfService
+                          ? 'Ask an administrator to check this match.'
+                          : 'Email addresses must be unique. Check the existing profile.'}
+                      </p>
+                    ) : (
+                      <>
+                        <p>For a repeat visit, check in the existing person.</p>
+                        <label className="reg-check">
+                          <input
+                            type="checkbox"
+                            checked={reviewed === match.key}
+                            onChange={(e) => {
+                              setReviewed(e.target.checked ? match.key : '')
+                              setErrors((old) => ({ ...old, firstName: undefined }))
+                            }}
+                          />{' '}
+                          I confirmed these are different people.
+                        </label>
+                        {match.exact &&
+                          reviewed === match.key &&
+                          field('duplicateOverrideReason', 'Reason for the exception', {
+                            required: true,
+                            hint: 'For example, siblings share a phone',
+                          })}
+                      </>
+                    )}
+                  </div>
+                )}
+                {!short && (
+                  <>
+                    {field('altPhone', 'Alternative phone', { type: 'tel' })}
+                    {field('whatsapp', 'WhatsApp number', { type: 'tel' })}
+                  </>
+                )}
+                {field('preferredChannel', 'Preferred contact method', { options: channels })}
+                {!short && (
+                  <>
+                    <h3 className="reg-wide">Residential address</h3>
+                    {field('street', 'Street or area')}
+                    {field('city', 'City or town')}
+                    {field('state', 'State')}
+                    {field('country', 'Country')}
+                  </>
+                )}
+              </>
+            )}
+            {step === 1 && (
+              <>
+                {field('branch', 'Branch or campus', { suggestions: options.branch })}
+                {field('zone', 'Zone', { suggestions: options.zone })}
+                {field('committee', 'Committee', { suggestions: options.committee })}
+                {field('department', 'Department', { suggestions: options.department })}
+                {field('fellowship', 'Fellowship', { suggestions: options.fellowship })}
+                {field('baptismYear', 'Year of baptism', { hint: 'YYYY' })}
+                <h3 className="reg-wide">Household</h3>
+                {field('household', 'Household name', {
+                  suggestions: options.household,
+                  hint: 'Choose or type a unique name',
+                })}
+                {field('relationship', 'Relationship to household head')}
+                <h3 className="reg-wide">Skills & volunteering</h3>
+                {field('occupation', 'Occupation or profession')}
+                {field('skills', 'Skills or expertise')}
+                <h3 className="reg-wide">Emergency contact</h3>
+                {field('emergencyName', 'Full name', { wide: true })}
+                {field('emergencyRelationship', 'Relationship')}
+                {field('emergencyPhone', 'Emergency phone', { type: 'tel' })}
+              </>
+            )}
+            {final && (
+              <>
+                <h3 className="reg-wide">Privacy & consent</h3>
+                <p className="reg-wide reg-info">
+                  Authorized church staff use these details to manage {short ? 'visits' : 'membership'},
+                  attendance, activities and care. Optional details may be left blank. Contact the church
+                  data administrator to correct a record.
+                </p>
+                <label className="reg-wide reg-check">
+                  <input
+                    type="checkbox"
+                    name="consent"
+                    required
+                    checked={!!value.consent}
+                    aria-invalid={!!errors.consent}
+                    onChange={(e) => update('consent', e.target.checked)}
+                  />
+                  <span>
+                    The {short ? 'visitor' : 'member'} or guardian confirms the details are accurate and
+                    agrees to this use. *
+                  </span>
+                </label>
+                {errors.consent && (
+                  <small className="reg-wide reg-error" role="alert">
+                    {errors.consent}
+                  </small>
+                )}
+                <label className="reg-wide reg-check">
+                  <input
+                    type="checkbox"
+                    name="contactConsent"
+                    checked={!!value.contactConsent}
+                    onChange={(e) => update('contactConsent', e.target.checked)}
+                  />
+                  <span>They also agree to receive optional church messages.</span>
+                </label>
+                {!short && (
+                  <>
+                    {field('signature', 'Signature (typed name)', { required: true })}
+                    {field('signedDate', 'Date signed', { type: 'date', required: true })}
+                  </>
+                )}
+                {initial &&
+                  field('reason', 'Reason for change', {
+                    required: true,
+                    wide: true,
+                    hint: 'Include the transfer or assignment details if applicable',
+                  })}
+              </>
+            )}
+          </fieldset>
+        </div>
+        {message && (
+          <div className="reg-alert" role="alert">
+            {message}
+          </div>
+        )}
+        <footer className="reg-footer">
+          <button type="button" disabled={busy} onClick={() => (step ? move(step - 1) : onClose())}>
+            {step ? 'Back' : 'Cancel'}
+          </button>
+          <button type="submit" className="reg-primary" disabled={busy}>
+            {busy
+              ? 'Saving…'
+              : !final
+                ? 'Continue'
+                : initial
+                  ? 'Save changes'
+                  : short
+                    ? 'Register visitor'
+                    : 'Add member'}
+            {!final && <ArrowRight size={16} />}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
+  )
+}
