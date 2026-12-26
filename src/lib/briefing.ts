@@ -1,3 +1,4 @@
+import { unitNames, isEnabled } from '../../shared/organization'
 import { needsAcknowledgement } from '../../shared/care'
 import type { Bootstrap } from '../../shared/types'
 import type { IntelligenceReport } from '../../shared/intelligence'
@@ -97,6 +98,7 @@ export function leadershipBrief(
         }
       }
       case 'fellowships': {
+        if (!isEnabled(data.orgSettings, 'fellowship')) return
         const title = 'Fellowship consistency'
         const days = (source?.history ?? sundayHistory(data, stats, now)).slice(-6)
         const evidence =
@@ -111,10 +113,13 @@ export function leadershipBrief(
         const recorded = new Map(stats.sundays.map((d) => [d.date, d.ids]))
         for (const m of data.members) {
           if (!eligible(m) || !m.fellowship || m.registrationDate > days[0].date) continue
-          const row = groups.get(m.fellowship) ?? { name: m.fellowship, size: 0, consistent: 0 }
-          row.size++
-          if (days.filter((d) => recorded.get(d.date)?.has(m.id)).length >= 4) row.consistent++
-          groups.set(row.name, row)
+          const consistent = days.filter((d) => recorded.get(d.date)?.has(m.id)).length >= 4
+          for (const name of unitNames(m, 'fellowship')) {
+            const row = groups.get(name) ?? { name, size: 0, consistent: 0 }
+            row.size++
+            if (consistent) row.consistent++
+            groups.set(name, row)
+          }
         }
         const visible = [...groups.values()]
           .filter((g) => g.size >= 5)
@@ -139,6 +144,7 @@ export function leadershipBrief(
       }
       case 'branches':
       case 'departments': {
+        if (!isEnabled(data.orgSettings, q.intent === 'branches' ? 'branch' : 'department')) return
         const title = q.intent === 'branches' ? 'Branch participation' : 'Department participation'
         if (!source && q.intent === 'branches') return
         const groups = source ?? participationGroups(data, stats, sundayHistory(data, stats, now))

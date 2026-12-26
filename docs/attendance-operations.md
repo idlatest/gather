@@ -5,7 +5,7 @@ Use one staffed browser profile per entrance. Each operator needs an individual 
 ## Before the service
 
 1. In **Services → New service**, create one event or [schedule a series](recurring-services.md). Each occurrence has its own register. Verify the date, time and service name in West Africa Time.
-2. In **Members → Print cards**, filter by branch, department, status or name. Select current members individually or choose **Select matches**. Selections survive filter changes. Review the total, including any hidden selections. Prepare up to 300 cards at once.
+2. In **Members → Print cards**, filter by committee, zone, branch, department, fellowship, status or name. Additional assignments also match. Select current members individually or choose **Select matches**. Selections survive filter changes. Review the total, including any hidden selections. Prepare up to 300 cards at once.
 3. Select **Prepare cards → Print A4 sheets**. Print portrait at 100% with headers and footers off. A full sheet holds ten 86 × 54 mm cards. Check one page on the actual printer and scan a sample before continuing. Secure printed cards, discarded sheets and any saved PDFs. Printing reuses each current credential. Replace a lost card from its profile.
 4. Open **Attendance → Desk** online on every scanner. Select today's service. On the administrator's device, use **Attendance → Stations** to match the displayed station names and rename them by location. Verify each device's offline readiness in the sync menu. Keep the tab open.
 

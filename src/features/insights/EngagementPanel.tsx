@@ -1,3 +1,4 @@
+import { unitNames } from '../../../shared/organization'
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, Minus } from 'lucide-react'
 import type { Bootstrap } from '../../../shared/types'
@@ -58,7 +59,17 @@ function Participant({ row, recent, prior }: { row: EngagementRow; recent: Sunda
   return (
     <article className="eng-row">
       <div className="eng-summary">
-        <Person member={member} subtitle={[member.id, member.department].filter(Boolean).join(' · ')} />
+        <Person
+          member={member}
+          subtitle={[
+            member.id,
+            member.zone,
+            ...unitNames(member, 'committee'),
+            ...unitNames(member, 'department'),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        />
         <div className="eng-pattern">
           <b>{pattern}</b>
           <small>

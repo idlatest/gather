@@ -1,3 +1,4 @@
+import { unitNames, isEnabled } from '../../../shared/organization'
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarClock, MailCheck, RefreshCw, ShieldCheck, Users } from 'lucide-react'
 import {
@@ -144,7 +145,7 @@ export function Messages() {
     return () => clearInterval(timer)
   }, [pending])
   const departments = useMemo(
-    () => [...new Set(data.members.flatMap((m) => (m.department ? [m.department] : [])))].sort(),
+    () => [...new Set(data.members.flatMap((m) => unitNames(m, 'department')))].sort(),
     [data.members],
   )
   const services = useMemo(
@@ -239,18 +240,20 @@ export function Messages() {
                   ))}
                 </select>
               </label>
-              <label>
-                Department
-                <select
-                  value={draft.department ?? ''}
-                  onChange={(e) => edit({ department: e.target.value || undefined })}
-                >
-                  <option value="">All departments</option>
-                  {departments.map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
-                </select>
-              </label>
+              {isEnabled(data.orgSettings, 'department') && (
+                <label>
+                  Department
+                  <select
+                    value={draft.department ?? ''}
+                    onChange={(e) => edit({ department: e.target.value || undefined })}
+                  >
+                    <option value="">All departments</option>
+                    {departments.map((d) => (
+                      <option key={d}>{d}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="msg-fields">
               <label>
@@ -370,7 +373,7 @@ export function Messages() {
           <article className="stack" key={b.id}>
             <div className="msg-row">
               <h3>
-                {b.draft.kind} · {b.draft.department || 'All departments'}
+                {b.draft.kind} · {b.draft.department || 'All eligible members'}
               </h3>
               <span className="msg-mode">{b.live ? 'Live' : 'Rehearsal'}</span>
             </div>

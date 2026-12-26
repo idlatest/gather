@@ -16,12 +16,35 @@ export type Workspace = {
 }
 export const orgKinds = ['branch', 'zone', 'committee', 'department', 'fellowship', 'household'] as const
 export type OrgKind = (typeof orgKinds)[number]
+export type OrgSettings = {
+  version: number
+  branch: boolean
+  department: boolean
+  fellowship: boolean
+}
+export type Appointment = {
+  id: string
+  memberId: string
+  position: string
+  startDate?: string
+  endDate?: string
+}
+export type UnitHistoryEntry = {
+  id: string
+  memberId: string
+  memberName: string
+  action: 'Joined' | 'Left' | 'Appointed' | 'Ended' | 'Existing member'
+  date: string
+  by: string
+  detail: string
+}
 export type OrgUnit = {
   id: string
   kind: OrgKind
   name: string
   branchId?: string
   leaderId?: string
+  appointments?: Appointment[]
   version: number
 }
 export type Branding = {
@@ -77,6 +100,9 @@ export type Member = {
   committee?: string
   department?: string
   fellowship?: string
+  additionalCommittees?: string[]
+  additionalDepartments?: string[]
+  additionalFellowships?: string[]
   household?: string
   relationship?: string
   occupation?: string
@@ -189,6 +215,7 @@ export type Bootstrap = {
   workspace?: Workspace
   desk?: Desk
   units?: OrgUnit[]
+  orgSettings?: OrgSettings
   branding?: Branding
   photoVersions?: Record<string, string>
   contactEligibility?: Record<string, boolean>

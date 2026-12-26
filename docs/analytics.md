@@ -8,7 +8,9 @@ Choose 7, 30, 90 or 365 days and a service type. **Ending** defaults to yesterda
 
 A person attending two services produces two check-ins. Member participation counts that person once. The denominator includes currently eligible members registered by the end date. Leave, transfers, exits and visitors are excluded. Historical comparisons use current statuses and unit assignments. Administrators can also group by age.
 
-Department leaders see their assigned scope. **Ask reports** answers supported questions from the same permitted records and offers a text summary. It sends no questions or member records to external providers.
+Use the group selector to compare committees, zones and other enabled groups available to your role. Members appear once in each group they belong to. Use the church total for a unique count across overlapping groups. Department leaders see only their assigned department or fellowship, including members who serve in other units too.
+
+**Ask reports** answers supported questions from the same permitted records and offers a text summary. It sends no questions or member records to external providers.
 
 ## Review the forecast
 

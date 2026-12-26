@@ -1,12 +1,13 @@
 import type { Member, OrgKind, OrgUnit } from '../../../shared/types'
+import { unitNames } from '../../../shared/organization'
 import { csv, dayOffset, download, eligible, fullName, pct, type Summary } from '../../lib/analytics'
 
 export const labels: Record<OrgKind, string> = {
-  branch: 'Branch',
+  committee: 'Committee',
+  zone: 'Zone',
   department: 'Department',
   fellowship: 'Fellowship',
-  zone: 'Zone',
-  committee: 'Committee',
+  branch: 'Branch',
   household: 'Household',
 }
 const kinds = Object.keys(labels) as OrgKind[]
@@ -41,7 +42,7 @@ export function directory(units: OrgUnit[], stats: Summary, end: string, days: n
   const parents = new Set(units.map((unit) => unit.branchId))
   for (const member of stats.memberById.values()) {
     for (const kind of kinds) {
-      if (member[kind]) names.get(kind + ':' + member[kind])?.push(member)
+      for (const name of unitNames(member, kind)) names.get(kind + ':' + name)?.push(member)
     }
   }
   const groups = units
@@ -58,12 +59,15 @@ export function directory(units: OrgUnit[], stats: Summary, end: string, days: n
         if (record.dates.size > 1) returning++
         checkIns += record.count
       }
+      const positions = (unit.appointments ?? []).filter((a) => !a.endDate || a.endDate >= end)
+      const leaderId = unit.appointments ? positions[0]?.memberId : unit.leaderId
       return {
         unit,
         people,
         branch: unit.branchId ? byId.get(unit.branchId) : undefined,
         hasChildren: parents.has(unit.id),
-        leader: unit.leaderId ? stats.memberById.get(unit.leaderId) : undefined,
+        positions,
+        leader: leaderId ? stats.memberById.get(leaderId) : undefined,
         total: current.length,
         reached,
         returning,
@@ -71,7 +75,11 @@ export function directory(units: OrgUnit[], stats: Summary, end: string, days: n
         rate: services ? pct(reached, current.length) : '—',
       }
     })
-    .sort((a, b) => a.unit.name.localeCompare(b.unit.name) || a.unit.kind.localeCompare(b.unit.kind))
+    .sort(
+      (a, b) =>
+        kinds.indexOf(a.unit.kind) - kinds.indexOf(b.unit.kind) ||
+        a.unit.name.localeCompare(b.unit.name),
+    )
   return { visits, services, groups, branches, start, end }
 }
 

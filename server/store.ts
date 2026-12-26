@@ -1,3 +1,5 @@
+import { hasUnit } from '../shared/organization'
+import { departed } from '../shared/types'
 import { canContact } from '../shared/care'
 import { randomUUID } from 'node:crypto'
 import type {
@@ -117,6 +119,25 @@ function visibleProfile(m: Member, user: User, allowed: boolean): Member {
     committee,
     zone,
   }
+  if (user.role === 'leader' && user.unit) {
+    // A secondary assignment can qualify a member without revealing their other groups.
+    return {
+      id,
+      firstName,
+      surname,
+      registrationType,
+      registrationDate,
+      status,
+      ...(hasUnit(m, 'department', user.unit) ? { department: user.unit } : { fellowship: user.unit }),
+    }
+  }
+  if (user.role === 'pastor')
+    return {
+      ...basic,
+      ...(m.additionalDepartments?.length && { additionalDepartments: m.additionalDepartments }),
+      ...(m.additionalCommittees?.length && { additionalCommittees: m.additionalCommittees }),
+      ...(m.additionalFellowships?.length && { additionalFellowships: m.additionalFellowships }),
+    }
   if (user.role === 'attendance') return { ...basic, qrHash: m.qrHash }
   if (user.role !== 'care') return basic
   if (!m.contactConsent) return { ...basic, contactConsent: false }
@@ -156,7 +177,11 @@ export async function bootstrap(
       if (self) return m.id === user.memberId
       if (care) return assigned.has(m.id)
       if (user.role === 'leader')
-        return !!user.unit && (m.department === user.unit || m.fellowship === user.unit)
+        return (
+          !!user.unit &&
+          !departed(m) &&
+          (hasUnit(m, 'department', user.unit) || hasUnit(m, 'fellowship', user.unit))
+        )
       return true
     })
     .map((m) => {

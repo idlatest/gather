@@ -12,6 +12,15 @@ import {
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { departed, type Member } from '../../shared/types'
+import { isEnabled, unitNames } from '../../shared/organization'
+import {
+  AssignmentFilters,
+  matchesUnits,
+  unitSummary,
+  unitLabel,
+  memberUnits,
+  type UnitFilters,
+} from './registration/UnitFilters'
 import { MemberHistory } from './milestones'
 import { Portrait, usePortrait } from './branding/Portrait'
 import { PhotoEditor } from './branding/PhotoEditor'
@@ -36,19 +45,17 @@ export function Directory({ visitors }: { visitors: boolean }) {
   const [printing, setPrinting] = useState(false)
   const [query, setQuery] = useState(''),
     [filter, setFilter] = useState(visitors ? 'Visitors' : 'All people'),
-    [unit, setUnit] = useState('')
-  const departments = [...new Set(data.members.map((m) => m.department).filter(Boolean))].sort()
-  const missing = (m: Member) => !m.phone || (!m.department && m.status !== 'Visitor')
+    [groups, setGroups] = useState<UnitFilters>({})
   const members = data.members
     .filter(
       (m) =>
         memberMatches(m, query) &&
-        (!unit || m.department === unit) &&
+        matchesUnits(m, groups, data.orgSettings) &&
         (filter === 'All people' ||
           (filter === 'Visitors'
             ? m.status === 'Visitor'
             : filter === 'Incomplete'
-              ? missing(m)
+              ? !m.phone
               : filter === 'Members'
                 ? m.status !== 'Visitor'
                 : m.status === filter)),
@@ -90,10 +97,10 @@ export function Directory({ visitors }: { visitors: boolean }) {
         )}
       </PageTitle>
       {admin && printing && (
-        <BulkCards query={query} unit={unit} filter={filter} onClose={() => setPrinting(false)} />
+        <BulkCards query={query} groups={groups} filter={filter} onClose={() => setPrinting(false)} />
       )}
       <section className="surface">
-        <div className="toolbar">
+        <div className="toolbar member-filters">
           <SearchBox value={query} onChange={setQuery} placeholder="Search by name, ID or phone…" />
           <select
             value={filter}
@@ -115,21 +122,18 @@ export function Directory({ visitors }: { visitors: boolean }) {
               <option key={f}>{f}</option>
             ))}
           </select>
-          <select aria-label="Department" value={unit} onChange={(e) => setUnit(e.target.value)}>
-            <option value="">All departments</option>
-            {departments.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
+          <AssignmentFilters
+            members={data.members}
+            settings={data.orgSettings}
+            filters={groups}
+            onChange={setGroups}
+          />
         </div>
         {filter === 'Incomplete' && (
-          <p className="callout">
-            Missing phone number or unassigned member department. Check with the person before adding
-            details.
-          </p>
+          <p className="callout">Missing phone number. Check with the person before adding details.</p>
         )}
         <Paginated
-          key={query + filter + unit}
+          key={JSON.stringify([query, filter, groups])}
           items={members}
           render={(slice) => (
             <div className="scroll-table">
@@ -138,7 +142,7 @@ export function Directory({ visitors }: { visitors: boolean }) {
                   <tr>
                     <th>Member</th>
                     <th>Status</th>
-                    <th>Department</th>
+                    <th>Assignments</th>
                     {admin && <th>Phone</th>}
                     <th>Last attended</th>
                     <th></th>
@@ -164,7 +168,7 @@ export function Directory({ visitors }: { visitors: boolean }) {
                           {m.status}
                         </span>
                       </td>
-                      <td>{m.department || '—'}</td>
+                      <td className="wrap-text">{unitSummary(m, data.orgSettings) || '—'}</td>
                       {admin && <td>{m.phone || 'Missing'}</td>}
                       <td>{last.get(m.id) ? displayDate(last.get(m.id)!, true) : '—'}</td>
                       <td>
@@ -202,14 +206,12 @@ export function MemberProfile({ member: m }: { member: Member }) {
     ['Phone', m.phone],
     ['Email', m.email],
     ['Joined', displayDate(m.registrationDate, true)],
-    ['Branch', m.branch],
+    ...memberUnits
+      .filter((kind) => isEnabled(data.orgSettings, kind))
+      .map((kind) => [unitLabel(kind), unitNames(m, kind).join(', ')]),
     ['Birthday', m.dob && displayDate(m.dob, true)],
     ['Anniversary', m.anniversary && displayDate(m.anniversary, true)],
     ['Baptism year', m.baptismYear],
-    ['Department', m.department],
-    ['Fellowship', m.fellowship],
-    ['Zone', m.zone],
-    ['Committee', m.committee],
     ['Household', m.household],
     ['Relationship', m.relationship],
     ['Occupation', m.occupation],

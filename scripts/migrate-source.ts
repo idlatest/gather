@@ -29,6 +29,7 @@ const layout = {
   tasks: 'id,member_id,data',
   audit: 'id,logged_at,user_id,data',
   org_units: 'id,kind,name,data,archived',
+  unit_history: 'id,unit_id,member_id,recorded_at,data',
   milestones: 'id,member_id,data',
   member_photos: 'member_id,revision,image',
   account_security: 'account_id,sealed_totp,last_step,recovery_hashes',

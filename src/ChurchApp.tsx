@@ -540,6 +540,7 @@ function Panels({ panel: p }: { panel: Panel }) {
   if (p.type === 'new' || p.type === 'edit' || p.type === 'visitor')
     return (
       <RegistrationDialog
+        orgSettings={data.orgSettings}
         units={data.units}
         members={data.members}
         selfService={data.user.role === 'member'}
@@ -561,6 +562,7 @@ function Panels({ panel: p }: { panel: Panel }) {
   if (p.type === 'import')
     return (
       <ImportDialog
+        orgSettings={data.orgSettings}
         members={data.members}
         onImport={(values) => api<Member>('members', values)}
         onClose={() => {

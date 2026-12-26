@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'node:util'
 import { recordChanges, mergeMilestones } from './milestones'
 import { reconcileGroups } from './organization'
-import { departed } from '../shared/types'
+import { departed, orgKinds } from '../shared/types'
+import { extraKeys, isMultiple, maxAssignments, unitNameKey } from '../shared/organization'
 import { z } from 'zod'
 import type { Member, User, Task, CheckIn } from '../shared/types'
 import { duplicateReason } from '../shared/dedup'
@@ -23,6 +25,10 @@ const phone = z
   )
 const date = z.iso.date().refine((date) => date <= lagosDay(), 'Date cannot be in the future')
 const short = text.optional()
+const extraUnits = z
+  .array(text)
+  .max(maxAssignments - 1)
+  .optional()
 const registration = z
   .object({
     firstName: name,
@@ -66,8 +72,11 @@ const registration = z
       .optional(),
     zone: short,
     committee: short,
+    additionalCommittees: extraUnits,
     department: short,
+    additionalDepartments: extraUnits,
     fellowship: short,
+    additionalFellowships: extraUnits,
     household: short,
     relationship: short,
     occupation: short,
@@ -126,6 +135,26 @@ export async function saveMember(
       'Someone edited this profile. Reopen it and review the changes before saving.',
       409,
     )
+  // Older clients know only the first assignment. Omission retains secondary
+  // assignments on an edit. A deliberate empty array clears them.
+  for (const kind of orgKinds) {
+    if (!isMultiple(kind)) continue
+    const key = extraKeys[kind]
+    const extra = data[key] ?? previous?.[key] ?? []
+    if (!manager && previous)
+      ensure(
+        isDeepStrictEqual(previous[key] ?? [], extra),
+        'Ask an administrator to change membership or assignments',
+        403,
+      )
+    if (extra.length) {
+      const first = data[kind]
+      ensure(first, 'Select a primary ' + kind + ' before adding more.')
+      const unique = new Set([first, ...extra].map(unitNameKey))
+      ensure(unique.size === extra.length + 1, 'Remove duplicate ' + kind + ' assignments.')
+      data[key] = extra
+    } else delete data[key]
+  }
   if (!manager && previous) {
     for (const key of [
       'status',
@@ -176,10 +205,12 @@ export async function saveMember(
       profileVersion: (previous.profileVersion ?? 0) + 1,
     }
     const fields = Object.keys({ ...previous, ...updated }) as (keyof Member)[]
-    const changed = fields.filter((key) => key !== 'profileVersion' && updated[key] !== previous[key])
+    const changed = fields.filter(
+      (key) => key !== 'profileVersion' && !isDeepStrictEqual(updated[key], previous[key]),
+    )
     if (departed(updated) && !departed(previous)) await retireAccess(sql, secret, updated)
     await sql.run('UPDATE members SET data=? WHERE id=?', [JSON.stringify(updated), previous.id])
-    await reconcileGroups(sql, user, updated)
+    await reconcileGroups(sql, user, updated, { previous, reason: why })
     await recordChanges(sql, user, updated, previous, why)
     if (updated.status === 'Visitor') {
       await sql.run('UPDATE accounts SET revision=? WHERE member_id=?', [randomKey(), updated.id])
@@ -190,7 +221,7 @@ export async function saveMember(
   }
   const [counter] = await sql.all<{ n: number | string }>('SELECT COUNT(*) AS n FROM members')
   const member = await insertMember(sql, secret, { id: memberId(Number(counter!.n) + 1), ...data })
-  await reconcileGroups(sql, user, member)
+  await reconcileGroups(sql, user, member, { date: member.registrationDate })
   await recordChanges(sql, user, member)
   await logOverride(member.id)
   await audit(sql, user, 'Member registered', member.id)
@@ -227,7 +258,7 @@ export async function depart(sql: Query, user: User, secret: string, target: str
   const next = { ...profile, status: input.kind, profileVersion: (profile.profileVersion ?? 0) + 1 }
   await retireAccess(sql, secret, next)
   await sql.run('UPDATE members SET data=? WHERE id=?', [JSON.stringify(next), profile.id])
-  await reconcileGroups(sql, user, next)
+  await reconcileGroups(sql, user, next, { previous: profile, reason: input.detail, date: input.date })
   await recordChanges(sql, user, next, profile, input.detail, input.date)
   await audit(sql, user, 'Member departure', [target, input.kind, input.date, input.detail].join(' · '))
   return next
@@ -300,7 +331,15 @@ export async function merge(
     ])
   }
   await mergeMilestones(sql, sourceId, target)
-  await reconcileGroups(sql, user, { ...retiring, status: 'Exited' })
+  await reconcileGroups(
+    sql,
+    user,
+    { ...retiring, status: 'Exited' },
+    {
+      previous: retiring,
+      reason: 'Merged into ' + target + ' · ' + why,
+    },
+  )
   await sql.run('DELETE FROM member_photos WHERE member_id=?', [sourceId])
   await sql.run('UPDATE members SET retired=1 WHERE id=?', [sourceId])
   await audit(

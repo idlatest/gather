@@ -1,3 +1,4 @@
+import { hasUnit } from '../shared/organization'
 import { departed } from '../shared/types'
 import { z } from 'zod'
 import type { Account, Member, User } from '../shared/types'
@@ -126,7 +127,9 @@ async function assertScope(sql: Query, account: Account, previous?: Account) {
   if (unit) {
     const roster = await rows<Member>(sql, 'SELECT data FROM members WHERE retired=0')
     ensure(
-      roster.some((m) => eligible(m) && (m.department === unit || m.fellowship === unit)),
+      roster.some(
+        (m) => eligible(m) && (hasUnit(m, 'department', unit) || hasUnit(m, 'fellowship', unit)),
+      ),
       'Choose an existing department or fellowship with a current member',
     )
   }

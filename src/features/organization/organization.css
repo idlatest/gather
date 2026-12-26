@@ -78,6 +78,36 @@ button.org-line:focus-visible {
   color: #233633;
   font-size: 14px;
 }
+.org-leader .badge {
+  margin-left: 6px;
+}
+.org-leadership .toolbar {
+  justify-content: space-between;
+}
+.org-leadership li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.org-leadership li .btn {
+  color: #973731;
+}
+.org-history .history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+.org-history .history-row > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.org-term label {
+  min-width: 0;
+}
 .org-size {
   gap: 7px;
 }
@@ -271,6 +301,19 @@ button.org-line:focus-visible {
   }
 }
 @media (max-width: 760px) {
+  .org-leadership li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 16px;
+    gap: 8px;
+  }
+  .org-leadership li div {
+    grid-column: 1 / -1;
+    margin-left: 45px;
+  }
+  .org-leadership li .btn {
+    grid-column: 2;
+    grid-row: 1;
+  }
   .org-line.org-head {
     display: none;
   }
@@ -354,6 +397,19 @@ button.org-line:focus-visible {
   }
 }
 @media (max-width: 565px) {
+  .org-history .history-row,
+  .org-form .org-term {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .org-leadership li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .org-leadership li .btn {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-left: 45px;
+  }
   .org-directory .org-line {
     gap: 6px 10px;
   }

@@ -27,7 +27,16 @@ import { correct, createEvent, dismissCorrection, sync } from './attendance'
 import { escalateDue } from './care-workflows'
 import { task } from './tasks'
 import { addMilestone, listMilestones } from './milestones'
-import { listUnits, createUnit, archiveUnit, assignMember, changeUnit } from './organization'
+import { readOrgSettings, updateOrgSettings } from './org-settings'
+import {
+  appoint,
+  unitHistory,
+  listUnits,
+  createUnit,
+  archiveUnit,
+  assignMember,
+  changeUnit,
+} from './organization'
 import { mediaSnapshot, readPhoto, updatePhoto, updateBranding } from './media'
 import { manageMfa, mfaStatus, verifyLoginMfa, recoverPassword, revokeRecovery } from './mfa'
 import { configuration, loopback } from './config'
@@ -378,7 +387,8 @@ export async function createApp(
       const data = await bootstrap(sql, user, await users(sql), demo, claims.expiresAt)
       const extra = await mediaSnapshot(sql, user, data.members)
       const units = isAdmin(user) ? await listUnits(sql) : undefined
-      return { tag, data: { ...data, ...extra, units, desk, workspace: info } }
+      const orgSettings = await readOrgSettings(sql)
+      return { tag, data: { ...data, ...extra, units, orgSettings, desk, workspace: info } }
     }, !demo)
     reply.header('Vary', 'Accept-Encoding').header('ETag', result.tag)
     if (!result.data) return reply.code(304).send()
@@ -487,6 +497,17 @@ export async function createApp(
   )
   operation('POST', 'members/:id/milestones', [], (sql, user, req) =>
     addMilestone(sql, user, pathId(req), req.body),
+  )
+  operation(
+    'PATCH',
+    'organization/settings',
+    [],
+    (sql, user, req) => updateOrgSettings(sql, user, req.body),
+    true,
+  )
+  operation('GET', 'units/:id/history', [], (sql, _user, req) => unitHistory(sql, pathId(req)))
+  operation('POST', 'units/:id/appointments', [], (sql, user, req) =>
+    appoint(sql, user, pathId(req), req.body),
   )
   operation('POST', 'units', [], (sql, user, req) => createUnit(sql, user, req.body))
   operation('PATCH', 'units/:id', [], (sql, user, req) =>

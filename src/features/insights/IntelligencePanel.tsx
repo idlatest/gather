@@ -1,3 +1,4 @@
+import { isEnabled } from '../../../shared/organization'
 import { useState } from 'react'
 import { ArrowRight, Download, MessagesSquare } from 'lucide-react'
 import type { IntelligenceReport } from '../../../shared/intelligence'
@@ -229,27 +230,39 @@ function period(days: string[]) {
 }
 
 function Comparison({ report }: Data) {
-  const [branches, setBranches] = useState(true)
-  const rows = report.comparable
-    ? (branches ? report.branches : report.departments).filter((row) => row.eligible >= 5)
-    : []
-  const group = branches ? 'Branch' : 'Department'
+  const { data } = useChurch()
+  const [selected, setSelected] = useState('')
+  const options = [
+    { kind: 'committee', label: 'Committee', title: 'Committees', rows: report.committees },
+    { kind: 'zone', label: 'Zone', title: 'Zones', rows: report.zones },
+    { kind: 'branch', label: 'Branch', title: 'Branches', rows: report.branches },
+    { kind: 'department', label: 'Department', title: 'Departments', rows: report.departments },
+    { kind: 'fellowship', label: 'Fellowship', title: 'Fellowships', rows: report.fellowships },
+  ] as const
+  const enabled = options.filter((o) => isEnabled(data.orgSettings, o.kind))
+  const choice =
+    enabled.find((o) => o.kind === selected) ??
+    enabled.find((o) => o.rows?.some((r) => r.eligible >= 5)) ??
+    enabled[0]
+  const rows = report.comparable ? (choice.rows ?? []).filter((row) => row.eligible >= 5) : []
+  const group = choice.label
   return (
     <section className="surface participation-comparison">
       <div className="intelligence-title">
         <div>
           <h2>{group} participation</h2>
-          <small>
-            Distinct eligible members who attended on a Sunday, counted separately for each period.
-          </small>
+          <small>Each eligible Sunday attendee counts once per group in each period.</small>
         </div>
         <div className="tabs" role="group" aria-label="Compare participation">
-          <button aria-pressed={branches} onClick={() => setBranches(true)}>
-            Branches
-          </button>
-          <button aria-pressed={!branches} onClick={() => setBranches(false)}>
-            Departments
-          </button>
+          {enabled.map((o) => (
+            <button
+              key={o.kind}
+              aria-pressed={choice.kind === o.kind}
+              onClick={() => setSelected(o.kind)}
+            >
+              {o.title}
+            </button>
+          ))}
         </div>
       </div>
       {report.comparable && (
@@ -264,7 +277,7 @@ function Comparison({ report }: Data) {
         limit={6}
         empty={
           report.comparable
-            ? 'No ' + (branches ? 'branches' : 'departments') + ' meet the group size threshold.'
+            ? 'No ' + choice.title.toLowerCase() + ' meet the group size threshold.'
             : report.coverageNote ||
               'Check the last eight Sunday registers before comparing participation.'
         }
@@ -328,7 +341,7 @@ export function IntelligencePanel({ report, onAsk }: Props) {
           onClick={() =>
             download(
               'intelligence-' + report.today + '.txt',
-              intelligenceText(report, church),
+              intelligenceText(report, church, data.orgSettings),
               'text/plain;charset=utf-8',
             )
           }

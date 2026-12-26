@@ -1,6 +1,7 @@
 import Papa from 'papaparse'
 import { csv } from '../../lib/analytics'
-import type { Member, MemberInput } from '../../../shared/types'
+import type { Member, MemberInput, OrgSettings } from '../../../shared/types'
+import { extraKeys, isEnabled } from '../../../shared/organization'
 import { memberNameKey, normalizePhone } from '../../../shared/dedup'
 import {
   channels,
@@ -31,11 +32,11 @@ export const columns = [
   'preferredChannel',
   'altPhone',
   'whatsapp',
+  'committee',
+  'zone',
   'branch',
   'department',
   'fellowship',
-  'committee',
-  'zone',
   'household',
   'relationship',
   'gender',
@@ -55,8 +56,16 @@ export const columns = [
   'legacyId',
 ] as const satisfies readonly (keyof MemberInput | 'legacyId')[]
 
-export const template = columns.join(',') + '\r\n'
 export type Column = (typeof columns)[number]
+export function columnEnabled(column: Column, settings?: OrgSettings) {
+  return (
+    (column !== 'branch' && column !== 'department' && column !== 'fellowship') ||
+    isEnabled(settings, column)
+  )
+}
+export const templateFor = (settings?: OrgSettings) =>
+  columns.filter((column) => columnEnabled(column, settings)).join(',') + '\r\n'
+export const template = templateFor()
 export type Mapping = (Column | '')[]
 export type Sheet = {
   headers: string[]
@@ -119,6 +128,9 @@ const aliases = new Map<string, Column>([
   ['campus', 'branch'],
   ['branchorcampus', 'branch'],
   ['departmentname', 'department'],
+  ['departments', 'department'],
+  ['committees', 'committee'],
+  ['fellowships', 'fellowship'],
   ['fellowshipname', 'fellowship'],
   ['householdname', 'household'],
   ['weddinganniversary', 'anniversary'],
@@ -187,14 +199,19 @@ export function mappingError(fields: Mapping) {
       return 'Missing column “' + columnLabel(name) + '”. Map a source column or correct the CSV file.'
 }
 
-export function previewCSV(text: string, members: Member[]) {
+export function previewCSV(text: string, members: Member[], settings?: OrgSettings) {
   const sheet = readSheet(text)
-  return previewSheet(sheet, suggestedMapping(sheet), members)
+  return previewSheet(sheet, suggestedMapping(sheet), members, settings)
 }
 
 // Only approved fields are copied into registration requests. Original IDs stay
 // in the browser for matching against a separate historical attendance file.
-export function previewSheet({ headers, body }: Sheet, fields: Mapping, members: Member[]) {
+export function previewSheet(
+  { headers, body }: Sheet,
+  fields: Mapping,
+  members: Member[],
+  settings?: OrgSettings,
+) {
   if (
     fields.length !== headers.length ||
     fields.some((field) => field !== '' && !columns.includes(field))
@@ -223,7 +240,8 @@ export function previewSheet({ headers, body }: Sheet, fields: Mapping, members:
   const rows: PreviewRow[] = body.map(({ values, row }) => {
     const errors: string[] = []
     const warnings: string[] = []
-    const record: Partial<Record<Exclude<Column, 'legacyId'>, string | boolean>> = {}
+    const record: Partial<Record<Exclude<Column, 'legacyId'>, string | boolean>> &
+      Pick<MemberInput, (typeof extraKeys)[keyof typeof extraKeys]> = {}
     const id = values[legacyIndex]?.trim()
     let legacyId: string | undefined
     if (values.length !== fields.length) errors.push('Column count differs from the header.')
@@ -242,7 +260,19 @@ export function previewSheet({ headers, body }: Sheet, fields: Mapping, members:
     fields.forEach((field, index) => {
       const value = values[index]?.trim()
       if (!field || field === 'legacyId' || !value) return
-      if (field === 'consent' || field === 'contactConsent') {
+      if (!columnEnabled(field, settings)) {
+        errors.push(
+          `${columnLabel(field)} is disabled. Choose Ignore under Review columns or enable it before importing.`,
+        )
+      } else if (field === 'committee' || field === 'department' || field === 'fellowship') {
+        const [first, ...others] = value.split('|').map((name) => name.trim())
+        if (!first || others.some((name) => !name))
+          errors.push(`Fill in each ${field} name between separators.`)
+        record[field] = first
+        if (others.length) record[extraKeys[field]] = others
+      } else if ((field === 'branch' || field === 'zone') && value.includes('|')) {
+        errors.push(`Enter one ${field} per person.`)
+      } else if (field === 'consent' || field === 'contactConsent') {
         if (!/^(yes|no|true|false|1|0)$/i.test(value)) errors.push(`Use yes or no for ${field}.`)
         record[field] = /^(yes|true|1)$/i.test(value)
       } else if (choices[field]) {

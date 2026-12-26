@@ -13,6 +13,9 @@ export type IntelligenceReport = {
   history: SundayObservation[]
   forecast: AttendanceForecast
   priorities: Priority[]
+  committees?: GroupComparison[]
+  zones?: GroupComparison[]
+  fellowships?: GroupComparison[]
   branches: GroupComparison[]
   departments: GroupComparison[]
   recentDates: string[]

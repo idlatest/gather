@@ -1,14 +1,22 @@
 import { useState, type FormEvent } from 'react'
 import { Archive, ChevronRight } from 'lucide-react'
-import { departed, type Member, type OrgKind, type OrgUnit } from '../../../shared/types'
+import {
+  departed,
+  type Appointment,
+  type Member,
+  type OrgKind,
+  type OrgUnit,
+} from '../../../shared/types'
+import { hasUnit, isEnabled, isMultiple, unitNames } from '../../../shared/organization'
 import { Avatar, Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
-import { fullName, memberMatches } from '../../lib/analytics'
+import { fullName, memberMatches, today } from '../../lib/analytics'
 import { api, ApiError, message } from '../../lib/api'
 import { byName, canHaveBranch, labels, unitKinds, type Group } from './directory'
 
 export type Action =
   | { type: 'create'; kind: OrgKind; branchId: string }
-  | { type: 'edit' | 'leader' | 'add'; group: Group }
+  | { type: 'edit' | 'leader' | 'appoint' | 'add'; group: Group }
+  | { type: 'end'; group: Group; position: Appointment }
   | { type: 'relationship' | 'remove'; group: Group; member: Member }
 
 type Props = {
@@ -16,6 +24,15 @@ type Props = {
   branches: OrgUnit[]
   close: () => void
   saved: (notice: string, id?: string) => void
+}
+
+const descriptions = {
+  committee:
+    'A team responsible for a project or decision, such as the building committee. Members can join several committees.',
+  zone: 'A residential area used to coordinate local care. Each member can belong to one zone.',
+  department: 'An ongoing service team, such as a choir. Members can serve in several departments.',
+  fellowship: 'A group that meets for support and worship. Members can join several fellowships.',
+  branch: 'A church campus or congregation. Each member can have one primary branch.',
 }
 
 function MemberPicker({
@@ -50,7 +67,7 @@ function MemberPicker({
       if ((leader || !household) && (departed(person) || person.status === 'Visitor')) return false
       if (
         !leader &&
-        (person[group.unit.kind] === group.unit.name ||
+        (hasUnit(person, group.unit.kind, group.unit.name) ||
           (group.branch && person.branch !== group.branch.name))
       )
         return false
@@ -91,7 +108,10 @@ function MemberPicker({
                   <span>
                     <strong>{fullName(person)}</strong>
                     <small>
-                      {person.id} · {leader ? person.status : person[group.unit.kind] || 'Unassigned'}
+                      {person.id} ·{' '}
+                      {leader
+                        ? person.status
+                        : unitNames(person, group.unit.kind).join(', ') || 'Unassigned'}
                     </small>
                   </span>
                   <ChevronRight size={15} />
@@ -106,7 +126,7 @@ function MemberPicker({
 }
 
 export function GroupDialog({ action, branches, close, saved }: Props) {
-  const { station, data } = useChurch()
+  const { station, data, stats } = useChurch()
   const group = action.type === 'create' ? undefined : action.group
   const unit = group?.unit
   const [kind, setKind] = useState(action.type === 'create' ? action.kind : action.group.unit.kind)
@@ -118,21 +138,27 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
   const [conflict, setConflict] = useState(false)
   const household = kind === 'household'
   const term = household ? 'household' : 'unit'
-  const role = household ? 'household head' : 'leader'
   const adding = action.type === 'add'
-  const previous = adding ? selected?.[kind] : undefined
+  const previous = adding && !isMultiple(kind) ? selected?.[kind] : undefined
+  const retained = adding && selected && isMultiple(kind) ? unitNames(selected, kind) : []
   const ending =
     selected &&
     (previous || action.type === 'remove') &&
     data.units?.find(
       (item) =>
-        item.kind === kind && item.name === (previous || unit?.name) && item.leaderId === selected.id,
+        item.kind === kind &&
+        item.name === (previous || unit?.name) &&
+        (item.leaderId === selected.id || item.appointments?.some((p) => p.memberId === selected.id)),
     )
+  const officeHolder = action.type === 'end' ? stats.memberById.get(action.position.memberId) : undefined
+  const todayDate = today()
   const labelsByAction = {
     create: 'Create ' + term,
     edit: archive ? 'Archive ' + term : 'Edit ' + term,
     add: 'Add member',
-    leader: (unit?.leaderId ? 'Change ' : 'Assign ') + role,
+    leader: (unit?.leaderId ? 'Change ' : 'Assign ') + 'household head',
+    appoint: group?.positions.length ? 'Add position' : 'Assign leader',
+    end: 'End appointment',
     relationship: 'Edit relationship',
     remove: 'Remove member',
   }
@@ -181,8 +207,26 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
         if (!selected && !vacant) throw new Error('Choose a member first.')
         await api(path, { version: action.group.unit.version, leaderId: selected?.id ?? null }, 'PATCH')
         notice = selected
-          ? fullName(selected) + ' assigned as ' + role + '.'
-          : 'Leadership assignment removed.'
+          ? fullName(selected) + ' assigned as household head.'
+          : 'Household head removed.'
+      } else if (action.type === 'appoint') {
+        if (!selected) throw new Error('Choose a member first.')
+        const position = read('position')
+        if (!position) throw new Error('Enter a position.')
+        await api(path + '/appointments', {
+          version: action.group.unit.version,
+          memberId: selected.id,
+          position,
+          startDate: read('startDate'),
+          endDate: read('endDate') || undefined,
+        })
+        notice = fullName(selected) + ' appointed as ' + position + '.'
+      } else if (action.type === 'end') {
+        await api(path + '/appointments', {
+          version: action.group.unit.version,
+          endId: action.position.id,
+        })
+        notice = action.position.position + ' appointment ended.'
       } else {
         if (!selected) throw new Error('Choose a member first.')
         const reason = read('reason')
@@ -211,7 +255,9 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
     }
   }
   const memberChange = action.type === 'remove' || action.type === 'relationship' || adding
-  const disabled = busy || ((memberChange || action.type === 'leader') && !selected && !vacant)
+  const disabled =
+    busy ||
+    ((memberChange || action.type === 'leader' || action.type === 'appoint') && !selected && !vacant)
   return (
     <Dialog title={title} onClose={dismiss}>
       <form className="org-form" onSubmit={submit} aria-busy={busy}>
@@ -223,16 +269,25 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
         ) : action.type === 'create' || action.type === 'edit' ? (
           <>
             {!household && !unit && (
-              <label>
-                Unit type
-                <select value={kind} onChange={(e) => setKind(e.target.value as OrgKind)}>
-                  {unitKinds.map((value) => (
-                    <option key={value} value={value}>
-                      {labels[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                <label>
+                  Unit type
+                  <select
+                    value={kind}
+                    onChange={(e) => setKind(e.target.value as OrgKind)}
+                    aria-describedby="unit-type-help"
+                  >
+                    {unitKinds
+                      .filter((value) => isEnabled(data.orgSettings, value))
+                      .map((value) => (
+                        <option key={value} value={value}>
+                          {labels[value]}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <small id="unit-type-help">{descriptions[kind]}</small>
+              </>
             )}
             <label>
               {labels[kind]} name
@@ -260,11 +315,60 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
               <small>Choose a distinct name so members can be linked to the right {term}.</small>
             )}
           </>
+        ) : action.type === 'appoint' ? (
+          <>
+            <p>
+              <strong>{unit?.name}</strong>
+            </p>
+            <MemberPicker group={action.group} leader selected={selected} choose={choose} />
+            {selected && (
+              <>
+                <label>
+                  Position
+                  <input
+                    name="position"
+                    required
+                    maxLength={120}
+                    autoComplete="off"
+                    defaultValue={action.group.positions.length ? '' : 'Leader'}
+                    placeholder="Chairperson, secretary…"
+                  />
+                </label>
+                <div className="two org-term">
+                  <label>
+                    Appointment date
+                    <input
+                      type="date"
+                      name="startDate"
+                      required
+                      defaultValue={todayDate}
+                      min={selected.registrationDate}
+                      max={todayDate}
+                    />
+                  </label>
+                  <label>
+                    Term ends (optional)
+                    <input type="date" name="endDate" min={todayDate} />
+                  </label>
+                </div>
+                <small>
+                  Leave the end date blank for an open term. A dated term includes its final day.
+                </small>
+              </>
+            )}
+          </>
+        ) : action.type === 'end' ? (
+          <p>
+            End the appointment of{' '}
+            <strong>{officeHolder ? fullName(officeHolder) : action.position.memberId}</strong> as{' '}
+            {action.position.position} for {unit?.name} today? They will stay on the roster and keep any
+            other positions.
+          </p>
         ) : action.type === 'leader' ? (
           <>
             <p>
               <strong>{unit?.name}</strong>
-              {group?.leader && ' · Current ' + role + ' is ' + fullName(group.leader)}
+              {group?.leader && ' · Current household head is ' + fullName(group.leader)}
             </p>
             {!vacant && <MemberPicker group={action.group} leader selected={selected} choose={choose} />}
             {!selected && unit?.leaderId && (
@@ -288,6 +392,12 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
                     <strong>{unit?.name}</strong>.
                   </p>
                 )}
+                {retained.length > 0 && (
+                  <p>
+                    This keeps {selected && fullName(selected)} in <strong>{retained.join(', ')}</strong>{' '}
+                    too.
+                  </p>
+                )}
               </>
             )}
             {action.type === 'remove' && (
@@ -298,7 +408,10 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
             )}
             {ending && (
               <p className="callout warning">
-                This also ends their role as {role} for {ending.name}.
+                {household
+                  ? 'This also removes them as head of '
+                  : 'This also ends their leadership roles in '}
+                {ending.name}.
               </p>
             )}
             {action.type === 'relationship' && (
@@ -371,7 +484,11 @@ export function GroupDialog({ action, branches, close, saved }: Props) {
           </Button>
           <Button
             disabled={disabled}
-            variant={archive || action.type === 'remove' || vacant ? 'destructive' : 'default'}
+            variant={
+              archive || action.type === 'remove' || action.type === 'end' || vacant
+                ? 'destructive'
+                : 'default'
+            }
           >
             {busy
               ? 'Saving…'

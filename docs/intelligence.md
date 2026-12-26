@@ -18,7 +18,7 @@ Use the **planning range** to review seating, volunteers and check-in capacity. 
 
 Read the figures under each recommendation before opening its linked report. Gather presents up to three actions covering register gaps, turnout, unresolved care, engagement, visitor returns or capacity. It never automatically contacts a member or assigns care based on a prediction. Attendance alone cannot explain an absence.
 
-**Branches** and **Departments** compare the latest four complete calendar Sundays with the preceding four. All eight dates must have complete registers. Each current eligible member counts once per period. A branch reflects the member's current affiliation, regardless of which location they visited. Groups with fewer than five eligible members are hidden.
+Compare committees, zones, branches, departments or fellowships for the latest four complete calendar Sundays against the preceding four. Only enabled categories are available. All eight dates must have complete registers. Each eligible member counts once per period in each of their current groups. A branch reflects the member's current affiliation, regardless of which location they visited. Groups with fewer than five eligible members are hidden.
 
 **Download briefing** saves the current evidence, planning range, actions and comparisons as a text file. Keep exports within the approved leadership team. The dated [Leadership reports](analytics.md#use-a-leadership-report) remain available separately.
 

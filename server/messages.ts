@@ -1,3 +1,4 @@
+import { hasUnit } from '../shared/organization'
 import { createHmac, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { canContact } from '../shared/care'
@@ -78,7 +79,7 @@ export const sign = (config: MessageConfig, values: unknown) =>
     .digest('hex')
 
 export function inAudience(member: Member, d: MessageDraft) {
-  if (d.department && member.department !== d.department) return false
+  if (d.department && !hasUnit(member, 'department', d.department)) return false
   if (d.kind !== 'Birthday') return true
   if (!member.dob) return false
   const day = member.dob.slice(5)

@@ -9,7 +9,12 @@ import type { Config } from './config'
 import { accountSchema, importAccounts } from './accounts'
 import type { Workspace } from '../shared/types'
 
-import { organizationSchema, indexExisting } from './organization'
+import {
+  organizationSchema,
+  indexExisting,
+  unitHistorySchema,
+  backfillUnitHistory,
+} from './organization'
 import { milestoneSchema } from './milestones'
 import { mediaSchema } from './media'
 import { mfaSchema } from './mfa'
@@ -24,6 +29,7 @@ export const schemaSteps = [
   stationSchema,
   leadershipSchema,
   messageSchema,
+  unitHistorySchema,
 ]
 
 export async function setting(sql: Query, key: string) {
@@ -79,6 +85,7 @@ export async function migrate(sql: Query, config: Config, env: NodeJS.ProcessEnv
     }
   }
   if (versions.length < 3) await indexExisting(sql)
+  if (versions.length < 10) await backfillUnitHistory(sql)
   if (versions.length < steps.length) await markChanged(sql)
   const mode = await setting(sql, 'mode')
   if (mode) ensure(mode === config.mode, 'This database belongs to another Gather mode.')

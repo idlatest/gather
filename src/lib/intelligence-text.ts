@@ -1,7 +1,9 @@
+import { isEnabled } from '../../shared/organization'
+import type { OrgSettings } from '../../shared/types'
 import type { IntelligenceReport, GroupComparison } from '../../shared/intelligence'
 import { displayDate } from './analytics'
 
-export function intelligenceText(report: IntelligenceReport, church: string) {
+export function intelligenceText(report: IntelligenceReport, church: string, settings?: OrgSettings) {
   const { forecast: f, engagement, priorities, history, through } = report
   const date = (d: string) => displayDate(d, true)
   const groups = (title: string, rows: GroupComparison[]) => {
@@ -62,8 +64,11 @@ export function intelligenceText(report: IntelligenceReport, church: string) {
     'Previous dates · ' + report.priorDates.map(date).join(', '),
     'Recent dates · ' + report.recentDates.map(date).join(', '),
     'Only groups with at least five eligible members are included.',
-    ...groups('Branches', report.branches),
-    ...groups('Departments', report.departments),
+    ...groups('Committees', report.committees ?? []),
+    ...groups('Zones', report.zones ?? []),
+    ...(isEnabled(settings, 'fellowship') ? groups('Fellowships', report.fellowships ?? []) : []),
+    ...(isEnabled(settings, 'branch') ? groups('Branches', report.branches) : []),
+    ...(isEnabled(settings, 'department') ? groups('Departments', report.departments) : []),
     '',
     'Sunday registers · Unique people including visitors',
     ...history.map(

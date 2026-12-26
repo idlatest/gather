@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, Check } from 'lucide-react'
-import type { Member, MemberInput, OrgUnit, OrgKind } from '../../../shared/types'
+import { ArrowRight, Check, Plus, X } from 'lucide-react'
+import type { Member, MemberInput, OrgUnit, OrgKind, OrgSettings } from '../../../shared/types'
+import { extraKeys, isEnabled, maxAssignments, unitNames } from '../../../shared/organization'
 import { duplicateReason, memberNameKey } from '../../../shared/dedup'
 import {
   channels,
@@ -15,6 +16,7 @@ import {
   validate,
   visitorTypes,
   type Errors,
+  type MultipleKind,
 } from './member'
 import { Dialog } from './Dialog'
 
@@ -23,6 +25,7 @@ export { ImportDialog } from './ImportDialog'
 type Props = {
   members: Member[]
   units?: OrgUnit[]
+  orgSettings?: OrgSettings
   initial?: Member
   visitor?: boolean
   convertVisitor?: boolean
@@ -31,7 +34,10 @@ type Props = {
   onClose: () => void
 }
 
-type TextField = Exclude<keyof MemberInput, 'consent' | 'contactConsent'>
+type TextField = Exclude<
+  keyof MemberInput,
+  'consent' | 'contactConsent' | (typeof extraKeys)[MultipleKind]
+>
 type FieldOptions = {
   required?: boolean
   type?: 'date' | 'tel' | 'email'
@@ -78,6 +84,7 @@ function stepOf(key: string) {
 export function RegistrationDialog({
   members,
   units,
+  orgSettings,
   initial,
   visitor,
   convertVisitor,
@@ -114,7 +121,7 @@ export function RegistrationDialog({
     const list = (key: OrgKind) =>
       Array.from(
         new Set([
-          ...members.map((m) => m[key]).filter((x): x is string => !!x),
+          ...members.flatMap((m) => unitNames(m, key)),
           ...(units ?? []).filter((u) => u.kind === key).map((u) => u.name),
         ]),
       ).sort()
@@ -164,7 +171,7 @@ export function RegistrationDialog({
     const focus = focusAfterStep.current
     if (!area || focus === null) return
     focusAfterStep.current = null
-    area.scrollTop = 0
+    if (!focus) area.scrollTop = 0
     const target = focus ? area.querySelector<HTMLElement>(`[name="${focus}"]`) : area
     target?.focus()
   })
@@ -301,6 +308,81 @@ export function RegistrationDialog({
     )
   }
 
+  function assignments(kind: MultipleKind, label: string) {
+    if (!isEnabled(orgSettings, kind)) return null
+    const extra = extraKeys[kind]
+    const names = [value[kind] ?? '', ...(value[extra] ?? [])]
+    const rowName = (index: number) => (index ? kind + '-' + index : kind)
+    function change(next: string[], focus?: number) {
+      if (selfService) return
+      if (focus !== undefined) focusAfterStep.current = rowName(focus)
+      setMessage('')
+      setErrors((current) => ({ ...current, [kind]: undefined }))
+      setValue((current) => ({
+        ...current,
+        [kind]: next[0] ?? '',
+        ...(next.length > 1 || current[extra] ? { [extra]: next.slice(1) } : {}),
+      }))
+    }
+    return (
+      <div className="reg-field reg-assignment">
+        <label htmlFor={kind}>{label}</label>
+        {names.map((name, i) => (
+          <div className="reg-assignment-row" key={i}>
+            <input
+              id={rowName(i)}
+              name={rowName(i)}
+              aria-label={i ? label + ' ' + (i + 1) : undefined}
+              aria-invalid={!!errors[kind]}
+              aria-describedby={errors[kind] ? 'error-' + kind : undefined}
+              value={name}
+              list={'list-' + kind}
+              maxLength={textLimit(kind)}
+              disabled={selfService}
+              onChange={(e) =>
+                change(names.map((current, index) => (index === i ? e.target.value : current)))
+              }
+            />
+            {!selfService && names.length > 1 && (
+              <button
+                type="button"
+                aria-label={'Remove ' + kind + ' ' + (i + 1)}
+                onClick={() =>
+                  change(
+                    names.filter((_, n) => n !== i),
+                    Math.max(0, i - 1),
+                  )
+                }
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        ))}
+        <datalist id={'list-' + kind}>
+          {options[kind].map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+        {errors[kind] && (
+          <small id={'error-' + kind} className="reg-error">
+            {errors[kind]}
+          </small>
+        )}
+        {!selfService && names.length < maxAssignments && (
+          <button
+            type="button"
+            className="reg-add-assignment"
+            disabled={names.some((name) => !name.trim())}
+            onClick={() => change([...names, ''], names.length)}
+          >
+            <Plus size={14} /> Add another {kind}
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <Dialog
       title={
@@ -433,11 +515,12 @@ export function RegistrationDialog({
             )}
             {step === 1 && (
               <>
-                {field('branch', 'Branch or campus', { suggestions: options.branch })}
+                {assignments('committee', 'Committee')}
                 {field('zone', 'Zone', { suggestions: options.zone })}
-                {field('committee', 'Committee', { suggestions: options.committee })}
-                {field('department', 'Department', { suggestions: options.department })}
-                {field('fellowship', 'Fellowship', { suggestions: options.fellowship })}
+                {assignments('department', 'Department')}
+                {assignments('fellowship', 'Fellowship')}
+                {isEnabled(orgSettings, 'branch') &&
+                  field('branch', 'Branch or campus', { suggestions: options.branch })}
                 {field('baptismYear', 'Year of baptism', { hint: 'YYYY' })}
                 <h3 className="reg-wide">Household</h3>
                 {field('household', 'Household name', {

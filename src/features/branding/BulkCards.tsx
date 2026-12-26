@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, Printer } from 'lucide-react'
-import type { Member } from '../../../shared/types'
+import {
+  AssignmentFilters,
+  matchesUnits,
+  unitSummary,
+  type UnitFilters,
+} from '../registration/UnitFilters'
 import { Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
 import { fullName, isRegistered, memberMatches } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
@@ -8,12 +13,9 @@ import { BulkSheets, type PrintableCard } from './BulkSheets'
 
 const limit = 300
 const statuses = ['New Member', 'Active Member', 'On Leave', 'Student']
-const options = (members: Member[], field: 'branch' | 'department') =>
-  Array.from(new Set(members.flatMap((m) => (m[field] ? [m[field]!] : [])))).sort()
-
 type Batch = { cards: PrintableCard[]; brandingRevision: string | null }
 type Preview = { cards: PrintableCard[]; stamp: string }
-type Props = { onClose: () => void; query: string; unit: string; filter: string }
+type Props = { onClose: () => void; query: string; unit?: string; groups?: UnitFilters; filter: string }
 
 async function preload(src: string) {
   const image = new Image()
@@ -23,11 +25,10 @@ async function preload(src: string) {
   })
 }
 
-export function BulkCards({ onClose, query, unit, filter }: Props) {
+export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
   const { data, church, station } = useChurch()
   const [search, setSearch] = useState(query)
-  const [department, setDepartment] = useState(unit)
-  const [branch, setBranch] = useState('')
+  const [assignments, setAssignments] = useState<UnitFilters>(groups ?? { department: unit })
   const [status, setStatus] = useState(statuses.includes(filter) ? filter : '')
   const [selection, setSelection] = useState(new Set<string>())
   const [preview, setPreview] = useState<Preview>()
@@ -55,8 +56,7 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
   )
   const matches = people.filter(
     (m) =>
-      (!department || m.department === department) &&
-      (!branch || m.branch === branch) &&
+      matchesUnits(m, assignments, data.orgSettings) &&
       (!status || m.status === status) &&
       memberMatches(m, search),
   )
@@ -86,8 +86,7 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
   }
   function reset() {
     setSearch('')
-    setDepartment('')
-    setBranch('')
+    setAssignments({})
     setStatus('')
   }
   async function prepare() {
@@ -182,26 +181,13 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
                   onChange={setSearch}
                   placeholder="Find members by name or ID"
                 />
-                <select
-                  aria-label="Card branch"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                >
-                  <option value="">All branches</option>
-                  {options(people, 'branch').map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Card department"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                >
-                  <option value="">All departments</option>
-                  {options(people, 'department').map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
+                <AssignmentFilters
+                  cards
+                  members={people}
+                  settings={data.orgSettings}
+                  filters={assignments}
+                  onChange={setAssignments}
+                />
                 <select
                   aria-label="Card membership status"
                   value={status}
@@ -224,7 +210,7 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
                 >
                   {pending.length > room && room > 0 ? 'Select first ' + room : 'Select matches'}
                 </Button>
-                {(search || department || branch || status) && (
+                {(search || Object.values(assignments).some(Boolean) || status) && (
                   <Button variant="link" onClick={reset}>
                     Reset filters
                   </Button>
@@ -232,7 +218,7 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
               </div>
               <div className="bulk-list">
                 <Paginated
-                  key={JSON.stringify([search, branch, department, status])}
+                  key={JSON.stringify([search, assignments, status])}
                   limit={8}
                   items={matches}
                   empty="No current members match these filters."
@@ -248,7 +234,7 @@ export function BulkCards({ onClose, query, unit, filter }: Props) {
                         <span>
                           {fullName(member)} <small>{member.id}</small>
                         </span>
-                        <small>{member.department || member.branch || member.status}</small>
+                        <small>{unitSummary(member, data.orgSettings) || member.status}</small>
                       </label>
                     ))
                   }

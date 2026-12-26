@@ -1,3 +1,6 @@
+import { isEnabled } from '../../shared/organization'
+import { labels, unitKinds } from './organization/directory'
+import { participationBreakdown } from '../lib/participation'
 import { needsAcknowledgement } from '../../shared/care'
 import { useIntelligence } from '../lib/use-intelligence'
 import { MessagesSquare, ChartColumn, ChartSpline, Activity, FileText, Users } from 'lucide-react'
@@ -133,7 +136,19 @@ function Participation() {
   const data = station.data!
   const [period, setPeriod] = useState(30),
     [type, setType] = useState('All services'),
-    [group, setGroup] = useState('Department')
+    [selection, setGroup] = useState('')
+  const kinds =
+    data.user.role === 'leader'
+      ? [
+          data.members.some((m) => m.fellowship === data.user.unit)
+            ? ('fellowship' as const)
+            : ('department' as const),
+        ]
+      : unitKinds.filter((kind) => (kind !== 'branch' || admin) && isEnabled(data.orgSettings, kind))
+  const options = kinds.map((k) => labels[k])
+  if (admin) options.push('Age group')
+  const group = options.includes(selection) ? selection : options[0]
+  const kind = kinds.find((k) => labels[k] === group) ?? 'age'
   const [end, setEnd] = useState(() => dayOffset(today(), -1))
   const start = dayOffset(end, 1 - period),
     previous = dayOffset(start, -period)
@@ -148,40 +163,7 @@ function Participation() {
   const previousPresent = new Set(prior.flatMap((s) => [...(stats.confirmedByEvent.get(s.id) ?? [])]))
   const all = data.members.filter((m) => eligible(m) && m.registrationDate <= end)
   const attending = all.filter((m) => present.has(m.id))
-  const units = new Map<string, { total: number; present: number; previous: number }>()
-  for (const member of all) {
-    let key =
-      group === 'Department'
-        ? member.department
-        : group === 'Fellowship'
-          ? member.fellowship
-          : member.zone
-    if (group === 'Age group') {
-      const age = member.dob
-        ? Number(end.slice(0, 4)) -
-          Number(member.dob.slice(0, 4)) -
-          Number(end.slice(5) < member.dob.slice(5))
-        : null
-      key =
-        age === null
-          ? 'Unknown'
-          : age < 18
-            ? 'Under 18'
-            : age < 30
-              ? '18–29'
-              : age < 45
-                ? '30–44'
-                : age < 60
-                  ? '45–59'
-                  : '60+'
-    }
-    const unit = units.get(key || 'Unassigned') || { total: 0, present: 0, previous: 0 }
-    unit.total++
-    if (present.has(member.id)) unit.present++
-    if (previousPresent.has(member.id)) unit.previous++
-    units.set(key || 'Unassigned', unit)
-  }
-  const breakdown = [...units].sort((a, b) => b[1].present - a[1].present)
+  const breakdown = participationBreakdown(all, kind, end, present, previousPresent)
   const returning = visitorReturn(data)
   const completed = data.tasks.length - stats.open.length
   const overdue = stats.open.filter((task) => task.due < today()).length
@@ -288,7 +270,7 @@ function Participation() {
       <section className="surface">
         <PanelTitle title="Member participation">
           <select aria-label="Group by" value={group} onChange={(e) => setGroup(e.target.value)}>
-            {['Department', 'Fellowship', 'Zone', ...(admin ? ['Age group'] : [])].map((g) => (
+            {options.map((g) => (
               <option key={g}>{g}</option>
             ))}
           </select>
@@ -321,9 +303,10 @@ function Participation() {
           </table>
         </div>
         <p className="footnote">
-          Each member counts once. Eligibility uses current membership and unit assignments, excluding
-          leave, transfers and visitors. A dash indicates missing attendance data. Check service coverage
-          before interpreting changes.
+          Each member counts once per group. Someone in two groups appears in both rows and once in the
+          church total. Eligibility uses current membership and unit assignments, excluding leave,
+          transfers and visitors. A dash indicates missing attendance data. Check service coverage before
+          interpreting changes.
         </p>
       </section>
       <section className="surface">

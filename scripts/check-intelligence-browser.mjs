@@ -32,6 +32,7 @@ export async function checkIntelligence(page) {
   const panel = page.getByRole('region', { name: 'Church intelligence' })
   await panel.getByRole('heading', { name: 'Sunday attendance forecast' }).waitFor()
   await panel.getByText('Planning range', { exact: true }).waitFor()
+  await button(panel, 'Branches').click()
   await panel.getByText('Central', { exact: true }).waitFor()
   await panel.getByText('Show figures').click()
   assert.equal(await panel.locator('details[open] li').count(), 26)

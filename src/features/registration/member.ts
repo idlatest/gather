@@ -1,4 +1,8 @@
 import type { Member, MemberInput } from '../../../shared/types'
+import { extraKeys, maxAssignments, unitNameKey } from '../../../shared/organization'
+
+export const multipleKinds = ['committee', 'department', 'fellowship'] as const
+export type MultipleKind = (typeof multipleKinds)[number]
 
 export const memberTypes = ['New Member', 'Existing Member', 'Transferred Member'] as const
 export const visitorTypes = ['First-Time Visitor', 'Returning Visitor'] as const
@@ -33,11 +37,24 @@ export function initialValues(member?: Member, visitor = false): MemberInput {
 }
 
 export function cleanInput(value: MemberInput) {
-  return Object.fromEntries(
+  const clean = (item: string) => item.trim().replace(/\s+/g, ' ')
+  const result = Object.fromEntries(
     Object.entries(value)
-      .map(([key, item]) => [key, typeof item === 'string' ? item.trim().replace(/\s+/g, ' ') : item])
+      .map(([key, item]) => [key, typeof item === 'string' ? clean(item) : item])
       .filter(([, item]) => item !== '' && item !== undefined),
   ) as MemberInput
+  for (const kind of multipleKinds) {
+    const key = extraKeys[kind]
+    if (!value[key]) continue
+    // Clearing the first row promotes the next assignment. An explicit empty
+    // array tells the server to clear any previously saved extras on an edit.
+    const [first, ...others] = [result[kind], ...value[key].map(clean)].filter(
+      (name): name is string => !!name,
+    )
+    if (first) result[kind] = first
+    result[key] = others
+  }
+  return result
 }
 
 function validDate(date: string) {
@@ -59,6 +76,14 @@ export function validate(input: MemberInput, editing = false): Errors {
     if (typeof value === 'string' && value.length > textLimit(key)) {
       errors[key] = `Limit ${key} to ${textLimit(key)} characters.`
     }
+  }
+  for (const kind of multipleKinds) {
+    const names = [input[kind], ...(input[extraKeys[kind]] ?? [])].filter((n): n is string => !!n)
+    const distinct = new Set(names.map(unitNameKey))
+    if (names.length > maxAssignments) errors[kind] = `Choose at most ${maxAssignments} ${kind}s.`
+    else if (names.some((name) => name.length > textLimit(kind)))
+      errors[kind] = `Limit each ${kind} name to ${textLimit(kind)} characters.`
+    else if (distinct.size < names.length) errors[kind] = `Enter each ${kind} only once.`
   }
   for (const key of ['firstName', 'surname'] as const) {
     if (!input[key]?.trim() || !/\p{L}/u.test(input[key])) {

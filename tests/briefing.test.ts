@@ -125,3 +125,39 @@ test('answers and downloads honor the viewer scope, suppress small groups and re
   const incomplete = leadershipBrief(data, summarize(data, today), today)
   assert.match(incomplete.answer(fellowship)!.answer, /six complete/)
 })
+
+test('overlapping memberships count people once within each unit without inflating attendance', async () => {
+  const { data, add } = fixture()
+  for (const [i, m] of data.members.entries()) {
+    m.committee = 'Planning'
+    m.zone = i < 7 ? 'Zone A' : 'Zone B'
+    m.department = 'Welcome'
+    if (i < 5) {
+      m.additionalCommittees = ['Welfare']
+      m.additionalDepartments = ['Choir']
+      m.additionalFellowships = ['Students']
+    }
+  }
+  for (let week = 0; week < 8; week++) add(dayOffset(today, -1 - 7 * week), 5)
+  const report = buildIntelligence(data, today)
+  const groups = [report.committees, report.departments, report.fellowships]
+  for (const [i, name] of ['Welfare', 'Choir', 'Students'].entries()) {
+    assert.deepEqual(
+      groups[i]?.find((row) => row.name === name),
+      { name, eligible: 5, prior: 5, recent: 5 },
+    )
+  }
+  assert.equal(report.zones?.find((g) => g.name === 'Zone A')?.recent, 5)
+  assert.equal(report.history.at(-1)?.total, 5)
+  const ask = () => leadershipBrief(data, summarize(data, today), today, report)
+  const question = 'Which fellowship has the highest attendance consistency?'
+  assert.match(ask().answer(question)!.answer, /Students · 5 of 5/)
+  data.orgSettings = { version: 2, department: false, branch: false, fellowship: false }
+  assert.equal(ask().answer(question), undefined)
+  assert.doesNotMatch(intelligenceText(report, 'Church', data.orgSettings), /Choir|Students/)
+  const { participationBreakdown } = await import('../src/lib/participation')
+  const present = new Set(data.members.slice(0, 5).map((m) => m.id))
+  const rows = new Map(participationBreakdown(data.members, 'committee', today, present, new Set()))
+  assert.deepEqual(rows.get('Welfare'), { total: 5, present: 5, previous: 0 })
+  assert.deepEqual(rows.get('Planning'), { total: 14, present: 5, previous: 0 })
+})

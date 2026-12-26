@@ -11,6 +11,7 @@ import {
   useChurch,
 } from '../../components/common'
 import { api, message } from '../../lib/api'
+import { OrganizationSettings } from './OrganizationSettings'
 import { AccountDialog } from './AccountDialog'
 import { roleLabels } from './roles'
 import { BrandingEditor } from '../branding/BrandingEditor'
@@ -124,6 +125,7 @@ function Accounts() {
         </Button>
       </PageTitle>
       <ChurchSettings key={data.workspace?.churchName} />
+      <OrganizationSettings key={data.orgSettings?.version} />
       <BrandingEditor />
       <section className="surface gather-accounts">
         <div className="toolbar">

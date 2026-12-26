@@ -232,3 +232,67 @@ test('calendar groups recurring dates, observes leap birthdays and excludes form
   assert(entries?.some((e) => e.kind === 'Birthday' && e.leap))
   assert.equal(celebrations([member], '2027-03').size, 0)
 })
+
+test('secondary unit accounts see only the assigned roster, with no inherited rights', async (t) => {
+  const { api, snapshot, staff, member, path } = await fixture(t)
+  const before = await snapshot()
+  const changed = await api<Member>(
+    path,
+    {
+      ...profile,
+      profileVersion: member.profileVersion,
+      additionalDepartments: ['Media'],
+      committee: 'Planning',
+      reason: 'Welcome team',
+    },
+    200,
+    'PATCH',
+  )
+  const media = (await snapshot()).units!.find((u) => u.name === 'Media')!
+  const leader = await staff('media-officer', { role: 'leader', unit: 'Media' })
+  const result = await leader<Bootstrap>('bootstrap')
+  assert.deepEqual(
+    result.members.map((m) => m.id),
+    [member.id],
+  )
+  assert.equal(result.members[0].department, 'Media')
+  assert.equal(result.members[0].committee, undefined)
+  assert.equal(result.members[0].additionalDepartments, undefined)
+  await leader('units/' + media.id + '/history', undefined, 403)
+  const settings = { ...before.orgSettings, department: false }
+  await leader('organization/settings', settings, 403, 'PATCH')
+  await api('organization/settings', settings, 409, 'PATCH')
+  await api('units/' + media.id + '/members', {
+    action: 'remove',
+    memberId: member.id,
+    profileVersion: changed.profileVersion,
+    reason: 'Transferred teams',
+  })
+  assert.equal((await leader<Bootstrap>('bootstrap')).members.length, 0)
+  assert.equal((await snapshot()).members[0].department, 'Music')
+})
+
+test('departure retains historical assignments for administrators and revokes unit visibility', async (t) => {
+  const { api, snapshot, staff, member, path } = await fixture(t)
+  const changed = await api<Member>(
+    path,
+    {
+      ...profile,
+      profileVersion: member.profileVersion,
+      additionalDepartments: ['Media'],
+      reason: 'Joined Media',
+    },
+    200,
+    'PATCH',
+  )
+  const leader = await staff('media-officer', { role: 'leader', unit: 'Media' })
+  assert.equal((await leader<Bootstrap>('bootstrap')).members.length, 1)
+  await api(path + '/departure', {
+    kind: 'Transferred',
+    date: lagosDay(),
+    detail: 'Moved to another church',
+    profileVersion: changed.profileVersion,
+  })
+  assert.deepEqual((await leader<Bootstrap>('bootstrap')).members, [])
+  assert.deepEqual((await snapshot()).members[0].additionalDepartments, ['Media'])
+})

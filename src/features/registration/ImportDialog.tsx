@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Download, FileSpreadsheet, Upload } from 'lucide-react'
-import type { Member, MemberInput } from '../../../shared/types'
+import type { Member, MemberInput, OrgSettings } from '../../../shared/types'
+import { unitNames } from '../../../shared/organization'
 import { download } from '../../lib/analytics'
 import {
   columns,
+  columnEnabled,
   columnLabel,
   maxRows,
   mappingError,
@@ -11,21 +13,32 @@ import {
   readSheet,
   reconciliationCSV,
   suggestedMapping,
-  template,
+  templateFor,
   type ImportRow,
   type Mapping,
   type Sheet,
 } from './csv'
 import { Dialog } from './Dialog'
+import { memberUnits } from './UnitFilters'
+import { multipleKinds } from './member'
 
 type Props = {
   members: Member[]
+  orgSettings?: OrgSettings
   onImport: (data: MemberInput) => Promise<Member | void>
   onClose: () => void
 }
 type Source = { sheet: Sheet; fields: Mapping }
 
-function ColumnReview({ source, onChange }: { source: Source; onChange: (source: Source) => void }) {
+function ColumnReview({
+  source,
+  orgSettings,
+  onChange,
+}: {
+  source: Source
+  orgSettings?: OrgSettings
+  onChange: (source: Source) => void
+}) {
   const { sheet, fields } = source
   return (
     <section aria-label="Column mapping">
@@ -50,11 +63,14 @@ function ColumnReview({ source, onChange }: { source: Source; onChange: (source:
                 }}
               >
                 <option value="">Ignore</option>
-                {columns.map((column) => (
-                  <option key={column} value={column}>
-                    {columnLabel(column)}
-                  </option>
-                ))}
+                {columns
+                  .filter((column) => fields[i] === column || columnEnabled(column, orgSettings))
+                  .map((column) => (
+                    <option key={column} value={column}>
+                      {columnLabel(column)}
+                      {!columnEnabled(column, orgSettings) && ' (disabled)'}
+                    </option>
+                  ))}
               </select>
             </label>
           )
@@ -64,7 +80,10 @@ function ColumnReview({ source, onChange }: { source: Source; onChange: (source:
   )
 }
 
-export function ImportDialog({ members, onImport, onClose }: Props) {
+export function ImportDialog({ members, orgSettings, onImport, onClose }: Props) {
+  const listColumns = new Intl.ListFormat('en', { type: 'disjunction' }).format(
+    multipleKinds.filter((kind) => columnEnabled(kind, orgSettings)),
+  )
   const [rows, setRows] = useState<ImportRow[]>([])
   const [filename, setFilename] = useState('')
   const [source, setSource] = useState<Source>()
@@ -78,7 +97,7 @@ export function ImportDialog({ members, onImport, onClose }: Props) {
   const saved = rows.filter((r) => r.saved).length
 
   function apply(next: Source) {
-    const result = previewSheet(next.sheet, next.fields, members)
+    const result = previewSheet(next.sheet, next.fields, members, orgSettings)
     setRows(result.rows.map((row) => ({ ...row, selected: !row.errors.length && !row.warnings.length })))
     setSource(next)
     setEditing(undefined)
@@ -145,9 +164,14 @@ export function ImportDialog({ members, onImport, onClose }: Props) {
               and consent (yes or no). Members also need a signed name and date. Each saved profile gets
               a new ID.
             </p>
+            <p className="reg-info">
+              Separate multiple names in each {listColumns} cell with <strong>|</strong>. For example,
+              enter <strong>Finance | Welfare</strong> for two committees. Use one zone
+              {columnEnabled('branch', orgSettings) && ' and one branch'} per person.
+            </p>
             <a
               download="member-template.csv"
-              href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`}
+              href={`data:text/csv;charset=utf-8,${encodeURIComponent(templateFor(orgSettings))}`}
             >
               <Download size={15} /> Download template
             </a>
@@ -170,7 +194,7 @@ export function ImportDialog({ members, onImport, onClose }: Props) {
               <span>{filename ? 'Click to replace file' : `Up to ${maxRows} records · 1 MB`}</span>
             </label>
           )}
-          {editing && <ColumnReview source={editing} onChange={setEditing} />}
+          {editing && <ColumnReview source={editing} orgSettings={orgSettings} onChange={setEditing} />}
           {!editing && rows.length > 0 && (
             <>
               {source && (
@@ -233,9 +257,15 @@ export function ImportDialog({ members, onImport, onClose }: Props) {
                               {memberId}
                             </small>
                           )}
-                          <small>
-                            {[data.phone, data.email, data.department].filter(Boolean).join(' · ')}
-                          </small>
+                          <small>{[data.phone, data.email].filter(Boolean).join(' · ')}</small>
+                          {memberUnits.map(
+                            (kind) =>
+                              data[kind] && (
+                                <small key={kind}>
+                                  {columnLabel(kind)} · {unitNames(data, kind).join(', ')}
+                                </small>
+                              ),
+                          )}
                           <small>
                             {data.status} · {data.registrationDate} ·{' '}
                             {data.contactConsent ? 'Messages allowed' : 'No messaging permission'}

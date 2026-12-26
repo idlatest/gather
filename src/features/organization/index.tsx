@@ -4,6 +4,7 @@ import {
   Building2,
   ChevronRight,
   HandHeart,
+  History,
   House,
   MapPin,
   Network,
@@ -15,6 +16,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import type { OrgKind } from '../../../shared/types'
+import { isEnabled } from '../../../shared/organization'
 import {
   Button,
   Empty,
@@ -28,6 +30,7 @@ import {
 import { displayDate, fullName, memberMatches, today } from '../../lib/analytics'
 import { directory, exportGroups, labels, unitKinds, type Directory, type Group } from './directory'
 import { GroupDialog, type Action } from './GroupDialog'
+import { UnitHistory } from './UnitHistory'
 
 const icons = {
   branch: Building2,
@@ -71,16 +74,16 @@ function GroupList({
         <div className="org-directory">
           <div className="org-line org-head" aria-hidden>
             <span>{families ? 'Household' : 'Unit'}</span>
-            <span>{families ? 'Head of household' : 'Leader'}</span>
+            <span>{families ? 'Head of household' : 'Leadership'}</span>
             <span>People</span>
             <span>Participation</span>
           </div>
-          {rows.map(({ unit, branch, leader, people, rate, reached, total }) => (
+          {rows.map(({ unit, branch, leader, positions, people, rate, reached, total }) => (
             <button
               key={unit.id}
               className="org-line"
               aria-label={`Open ${labels[unit.kind].toLowerCase()} ${unit.name}`}
-              aria-description={`${people.length} people. ${leader ? fullName(leader) : 'No leader assigned'}. ${rate === '—' ? 'No participation data' : rate + ' participation'}.`}
+              aria-description={`${people.length} people. ${leader ? fullName(leader) : 'No leader assigned'}. ${positions.length > 1 ? positions.length + ' positions. ' : ''}${rate === '—' ? 'No participation data' : rate + ' participation'}.`}
               onClick={() => select(unit.id)}
             >
               <span className="org-identity">
@@ -96,8 +99,9 @@ function GroupList({
                 </span>
               </span>
               <span className="org-leader">
-                <span className="org-mobile-label">{families ? 'Head' : 'Leader'} · </span>
+                <span className="org-mobile-label">{families ? 'Head' : 'Leadership'} · </span>
                 {leader ? fullName(leader) : 'Unassigned'}
+                {positions.length > 1 && <span className="badge grey">+{positions.length - 1}</span>}
               </span>
               <span className="org-size">
                 <Users size={15} />
@@ -122,6 +126,48 @@ function GroupList({
         </div>
       )}
     />
+  )
+}
+
+function Leadership({ group, edit }: { group: Group; edit: (action: Action) => void }) {
+  const { stats } = useChurch()
+  return (
+    <section className="surface org-leadership">
+      <div className="toolbar">
+        <h2>Leadership</h2>
+        <Button size="sm" variant="outline" onClick={() => edit({ type: 'appoint', group })}>
+          <Plus /> {group.positions.length ? 'Add position' : 'Assign leader'}
+        </Button>
+      </div>
+      {!!group.positions.length && (
+        <ul>
+          {group.positions.map((position) => {
+            const member = stats.memberById.get(position.memberId)
+            return (
+              <li key={position.id}>
+                {member ? <Person member={member} /> : <span>{position.memberId}</span>}
+                <div>
+                  <strong>{position.position}</strong>
+                  <small>
+                    {position.startDate ? displayDate(position.startDate, true) : 'Start date unknown'}
+                    {' – '}
+                    {position.endDate ? displayDate(position.endDate, true) : 'Open term'}
+                  </small>
+                </div>
+                <Button
+                  variant="link"
+                  size="sm"
+                  aria-label={'End appointment for ' + position.position}
+                  onClick={() => edit({ type: 'end', group, position })}
+                >
+                  End appointment
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -234,23 +280,31 @@ function Workspace({ families }: { families: boolean }) {
   const [branch, setBranch] = useState('')
   const [days, setDays] = useState(30)
   const [action, edit] = useState<Action | null>(null)
+  const [history, setHistory] = useState(false)
   const end = today()
+  const enabledKinds = unitKinds.filter((key) => isEnabled(data.orgSettings, key))
+  const activeKind = kind && isEnabled(data.orgSettings, kind) ? kind : ''
+  const activeBranch = isEnabled(data.orgSettings, 'branch') ? branch : ''
   const report = useMemo(
-    () => directory(data.units ?? [], stats, end, days),
-    [data.units, stats, end, days],
+    () =>
+      directory(
+        (data.units ?? []).filter((unit) => isEnabled(data.orgSettings, unit.kind)),
+        stats,
+        end,
+        days,
+      ),
+    [data.units, data.orgSettings, stats, end, days],
   )
   const groups = report.groups.filter(({ unit }) => (unit.kind === 'household') === families)
   const current = groups.find(({ unit }) => unit.id === selected)
   const match = query.trim().toLowerCase()
   const visible = groups.filter(
     ({ unit, people }) =>
-      (!kind || kind === unit.kind) &&
-      (!branch || unit.branchId === branch || unit.id === branch) &&
+      (!activeKind || activeKind === unit.kind) &&
+      (!activeBranch || unit.branchId === activeBranch || unit.id === activeBranch) &&
       (!match || unit.name.toLowerCase().includes(match) || people.some((m) => memberMatches(m, match))),
   )
   const term = families ? 'household' : 'unit'
-  const leader = families ? 'Head of household' : 'Leader'
-  const leadAction = families ? 'household head' : 'leader'
   const period = (
     <select
       aria-label="Participation period"
@@ -286,6 +340,10 @@ function Workspace({ families }: { families: boolean }) {
               title={current.unit.name}
               subtitle={labels[current.unit.kind] + (current.branch ? ' · ' + current.branch.name : '')}
             >
+              <Button variant="outline" onClick={() => setHistory(true)}>
+                <History />
+                Membership history
+              </Button>
               <ExportButton onClick={() => exportGroups(report, [current], families)} />
               <Button variant="outline" onClick={() => edit({ type: 'edit', group: current })}>
                 <Pencil />
@@ -295,16 +353,21 @@ function Workspace({ families }: { families: boolean }) {
           </div>
           <section className="surface org-report">
             <div className="org-owner">
-              <h2>{leader}</h2>
-              {current.leader && <Person member={current.leader} />}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => edit({ type: 'leader', group: current })}
-              >
-                {current.leader ? 'Change ' : 'Assign '}
-                {leadAction}
-              </Button>
+              {families ? (
+                <>
+                  <h2>Head of household</h2>
+                  {current.leader && <Person member={current.leader} />}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => edit({ type: 'leader', group: current })}
+                  >
+                    {current.leader ? 'Change' : 'Assign'} household head
+                  </Button>
+                </>
+              ) : (
+                <h2>Attendance</h2>
+              )}
               {period}
             </div>
             <div className="org-numbers">
@@ -332,7 +395,11 @@ function Workspace({ families }: { families: boolean }) {
             </div>
             <p className="org-explanation">{measure}</p>
           </section>
+          {!families && <Leadership group={current} edit={edit} />}
           <Roster group={current} report={report} edit={edit} />
+          {history && (
+            <UnitHistory key={current.unit.id} unit={current.unit} close={() => setHistory(false)} />
+          )}
         </>
       ) : (
         <>
@@ -341,7 +408,7 @@ function Workspace({ families }: { families: boolean }) {
             subtitle={
               families
                 ? 'Connect members of the same household and review their attendance.'
-                : 'Manage branches, zones, committees, departments and fellowships.'
+                : 'Manage committees, zones and leadership assignments.'
             }
           >
             {visible.length > 0 && (
@@ -351,8 +418,8 @@ function Workspace({ families }: { families: boolean }) {
               onClick={() =>
                 edit({
                   type: 'create',
-                  kind: families ? 'household' : kind || 'department',
-                  branchId: branch,
+                  kind: families ? 'household' : activeKind || 'committee',
+                  branchId: activeBranch,
                 })
               }
             >
@@ -372,11 +439,11 @@ function Workspace({ families }: { families: boolean }) {
                   {!families && (
                     <select
                       aria-label="Unit type"
-                      value={kind}
+                      value={activeKind}
                       onChange={(e) => setKind(e.target.value as OrgKind | '')}
                     >
                       <option value="">All unit types</option>
-                      {unitKinds.map((key) => (
+                      {enabledKinds.map((key) => (
                         <option key={key} value={key}>
                           {plural[key]}
                         </option>
@@ -385,7 +452,7 @@ function Workspace({ families }: { families: boolean }) {
                   )}
                   {!families && !!report.branches.length && (
                     <select
-                      value={branch}
+                      value={activeBranch}
                       aria-label="Filter by branch"
                       onChange={(e) => setBranch(e.target.value)}
                     >
@@ -414,12 +481,12 @@ function Workspace({ families }: { families: boolean }) {
               </>
             ) : (
               <div className="org-blank">
-                <GroupIcon kind={families ? 'household' : 'branch'} />
+                <GroupIcon kind={families ? 'household' : 'committee'} />
                 <h2>No {term}s yet</h2>
                 <p>
                   {families
                     ? 'Create a household, then add people from the directory and record their relationships.'
-                    : 'Create a unit, then add members and choose a leader. Start with a branch if several units belong to the same campus.'}
+                    : 'Create a committee or zone, add people from the register and appoint leaders.'}
                 </p>
               </div>
             )}

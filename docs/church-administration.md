@@ -1,16 +1,39 @@
 # Church administration
 
-Back up before upgrading. On first start, Gather indexes existing member assignments by their stored names. Existing IDs and cards stay the same. Review similarly named groups and ambiguous household labels before inviting staff.
+Back up before upgrading. Gather keeps existing IDs, cards, assignments and leaders. The first upgrade records existing memberships and leadership positions with unknown dates where the original records had none.
+
+## Choose the groups your church uses
+
+Committees and zones are always available. A system administrator can hide or restore branches, departments and fellowships in **Administration → Organization settings**. They start enabled. Before hiding a category, remove member assignments, detach units that depend on its branches and reassign any linked staff accounts. Hiding a category preserves its directory and history.
+
+| Group      | What it records                        | Example            | Per member |
+| ---------- | -------------------------------------- | ------------------ | ---------- |
+| Committee  | A specific responsibility or project   | Building Committee | Up to 50   |
+| Zone       | Residential area for local care        | Zone 3             | One        |
+| Branch     | Primary place of worship               | Central Church     | One        |
+| Department | A regular service team                 | Choir              | Up to 50   |
+| Fellowship | A community for connection and support | Youth Fellowship   | Up to 50   |
+
+During registration or **Edit profile**, use **Add another committee** for each additional assignment. Departments and fellowships work the same way. Leave a field blank when it does not apply.
 
 ## Organize the directory
 
-1. In **Organization**, choose **Create unit**. Create branches first. Departments, committees, fellowships and zones may belong to one branch or serve the whole church. Use distinct names such as `North Choir` and `South Choir`.
-2. Open a unit and choose **Add member**. Search by name, ID or phone. Check the previous assignment before moving someone and enter a reason. A member can have one assignment per type. Assign the correct branch before adding a member to a branch-specific unit. When changing branches, remove incompatible assignments or update them together in **Edit profile**.
-3. Select **Assign leader** and choose a current member of the unit. This records responsibility. System administrators separately grant account permissions in **Administration**. A department leader login covers one named department or fellowship. Branches are reporting groups within the same church and share an administration team.
-4. Edit a unit to change its name across linked profiles. A department or fellowship rename also updates account scopes and unit services. Affected staff must sign in again. Archive empty groups after removing child groups and reassigning linked accounts. Groups with unit service history are retained.
-5. In **Families**, create a uniquely named household. Add people, record their relationship to the household head and select the head from current members. Check that people with similar surnames actually live together. Household access stays with administrators.
+1. In **Organization**, choose **Create unit**. Create any branches first. Other units can serve one branch or the whole church. Use distinct names such as `North Choir` and `South Choir`.
+2. Open a unit and choose **Add member**. Search by name, ID or phone and enter a reason. Adding a committee keeps the person's other committees. Assigning a zone replaces the previous zone. Assign the correct branch before adding someone to a branch-specific unit. Change incompatible assignments together in **Edit profile**.
+3. Edit a unit to rename it across linked profiles. A department or fellowship rename also updates account scopes and unit services. Affected staff must sign in again. Archive empty groups after removing child groups and reassigning linked accounts. Groups with unit service history are retained.
+4. In **Families**, create a uniquely named household. Each person can belong to one household. Record their relationship to the head and select the head from current members. Household access stays with administrators.
 
-Choose a reporting period to see participation and repeat visits. Participation uses the current roster and counts each eligible person once. Repeat visits require different dates. Check-ins count individual service entries. CSV exports follow the selected group or directory filter. Keep exports in restricted storage.
+## Record responsibility and review history
+
+Use **Assign leader** to select an eligible unit member and enter a position such as Chair. Use **Add position** to appoint a Secretary or Treasurer. Each active position title must be unique within the unit, regardless of capitalization.
+
+Choose an appointment date from registration through today. Leave the end date blank for an open term, or choose today or later. A term includes its final day in Lagos. **End appointment** ends just that position immediately. The person stays on the roster.
+
+Appointments grant no account permissions. System administrators manage logins separately in **Administration**. A department leader login covers one named department or fellowship, including people who list it as an additional assignment.
+
+Open **Membership history** in the unit to search for a name, ID, position or action. Check joins, departures, appointments and term endings before resolving a roster discrepancy.
+
+Choose a reporting period to see participation and repeat visits. Each eligible member counts once per group. Someone in two committees appears in both, so use church totals for a unique headcount. Repeat visits require different dates. CSV exports follow the selected group or directory filter. Keep exports in restricted storage.
 
 ## Update a member
 

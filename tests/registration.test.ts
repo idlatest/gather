@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { duplicateReason, normalizePhone } from '../shared/dedup'
-import type { Member } from '../shared/types'
+import type { Member, MemberInput } from '../shared/types'
 import { previewCSV, template, maxRows } from '../src/features/registration/csv'
 import { cleanInput, initialValues, similarName, validate } from '../src/features/registration/member'
 
@@ -325,6 +325,90 @@ test('registration and CSV dialogs', async (t) => {
     await user.type(input(/Reason for change/), 'Moved')
     await user.click(button('Save changes'))
     assert.deepEqual(records, [{ ...initialValues(member), city: 'Aba', reason: 'Moved' }])
+  })
+
+  await t.test(
+    'edit adds and removes assignments independently and surfaces duplicates in place',
+    async () => {
+      const records: MemberInput[] = []
+      const person = {
+        ...member,
+        committee: 'Finance',
+        additionalCommittees: ['Planning'],
+        department: 'Choir',
+        additionalDepartments: ['Media'],
+      }
+      render(
+        createElement(RegistrationDialog, {
+          initial: person,
+          members: [person],
+          onClose,
+          onSave: async (data) => {
+            records.push(data)
+          },
+        }),
+      )
+      await user.click(button('Continue'))
+      assert.equal(input(/^Committee 2$/).value, 'Planning')
+      await user.click(button('Remove committee 1'))
+      assert.equal(input(/^Committee$/).value, 'Planning')
+      await user.click(button('Add another committee'))
+      await user.type(input(/^Committee 2$/), ' PLANNING ')
+      await user.click(button('Continue'))
+      assert.ok(screen.getByText('Enter each committee only once.'))
+      await user.clear(input(/^Committee 2$/))
+      await user.type(input(/^Committee 2$/), 'Welfare')
+      await user.click(button('Remove department 2'))
+      await user.type(input(/^Fellowship$/), 'Young Adults')
+      await user.click(button('Add another fellowship'))
+      await user.type(input(/^Fellowship 2$/), 'Women')
+      await user.click(button('Continue'))
+      await user.click(button('Back'))
+      assert.equal(input(/^Fellowship 2$/).value, 'Women')
+      await user.click(button('Continue'))
+      await user.type(input(/Reason for change/), 'Confirmed current assignments')
+      await user.click(button('Save changes'))
+      assert.equal(records.length, 1)
+      assert.equal(records[0].committee, 'Planning')
+      assert.deepEqual(records[0].additionalCommittees, ['Welfare'])
+      assert.equal(records[0].department, 'Choir')
+      assert.deepEqual(records[0].additionalDepartments, [])
+      assert.equal(records[0].fellowship, 'Young Adults')
+      assert.deepEqual(records[0].additionalFellowships, ['Women'])
+    },
+  )
+
+  await t.test('self-service cannot change additional units and preserves hidden fields', async () => {
+    const person = {
+      ...member,
+      committee: 'Finance',
+      additionalCommittees: ['Welfare'],
+      department: 'Choir',
+      additionalDepartments: ['Media'],
+    }
+    const records: MemberInput[] = []
+    render(
+      createElement(RegistrationDialog, {
+        initial: person,
+        selfService: true,
+        orgSettings: { branch: false, department: false, fellowship: false, version: 1 },
+        members: [person],
+        onClose,
+        onSave: async (data) => {
+          records.push(data)
+        },
+      }),
+    )
+    await user.click(button('Continue'))
+    assert.ok(input(/^Committee$/).disabled)
+    assert.ok(input(/^Committee 2$/).disabled)
+    assert.ok(input(/^Zone$/).disabled)
+    assert.equal(screen.queryByRole('button', { name: /Add another|Remove committee/ }), null)
+    assert.equal(screen.queryByLabelText(/Department|Fellowship|Branch or campus/), null)
+    await user.click(button('Continue'))
+    await user.type(input(/Reason for change/), 'Verified data')
+    await user.click(button('Save changes'))
+    assert.deepEqual(records, [{ ...initialValues(person), reason: 'Verified data' }])
   })
 
   await t.test('retry after partial import only sends unsaved profiles', async () => {

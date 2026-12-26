@@ -215,6 +215,7 @@ test(
         'accounts',
         'schema_migrations',
         'org_units',
+        'unit_history',
         'member_photos',
         'milestones',
         'account_security',

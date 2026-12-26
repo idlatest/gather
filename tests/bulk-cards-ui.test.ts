@@ -49,7 +49,12 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     registrationType: n === 21 ? 'First-Time Visitor' : 'Existing Member',
     registrationDate: '2024-01-01',
     status: n === 21 ? 'Visitor' : n === 22 ? 'Exited' : n === 23 ? 'Transferred' : 'Active Member',
-    department: n === 0 ? 'Choir' : 'Media',
+    department: 'Media',
+    ...(n === 0 && {
+      additionalDepartments: ['Choir'],
+      committee: 'Planning',
+      additionalCommittees: ['Welfare'],
+    }),
   }))
   const data: Bootstrap = {
     members,
@@ -97,6 +102,10 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     )
   const { rerender } = render(view(context))
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  assert.ok(screen.getByText('1 match'))
+  assert.equal((screen.getByLabelText('Card department') as HTMLSelectElement).value, 'Choir')
+  fireEvent.change(screen.getByLabelText('Card committee'), { target: { value: 'Welfare' } })
+  assert.ok(screen.getByText('1 match'))
   click('Select matches')
   click('Reset filters')
   assert.equal(screen.getByText('21 matches').textContent, '21 matches')

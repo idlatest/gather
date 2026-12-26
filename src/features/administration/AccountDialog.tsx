@@ -1,3 +1,4 @@
+import { isEnabled, unitNames } from '../../../shared/organization'
 import { departed } from '../../../shared/types'
 import { useState, type FormEvent } from 'react'
 import { KeyRound, UserRoundCheck, UserRoundX } from 'lucide-react'
@@ -86,11 +87,13 @@ export function AccountDialog({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const self = initial?.id === data.user.id
+  const allowLeader =
+    isEnabled(data.orgSettings, 'department') || isEnabled(data.orgSettings, 'fellowship')
   const units = [
     ...new Set(
       data.members
         .filter((m) => !departed(m) && m.status !== 'Visitor')
-        .flatMap((m) => [m.department, m.fellowship].filter((s): s is string => !!s)),
+        .flatMap((m) => [...unitNames(m, 'department'), ...unitNames(m, 'fellowship')]),
     ),
   ].sort()
   const subject = initial ? initial.name + ' (' + initial.id + ')' : ''
@@ -247,11 +250,13 @@ export function AccountDialog({
                   Role
                   <select required value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
                     <option value="">Choose a role</option>
-                    {Object.entries(roleLabels).map(([id, label]) => (
-                      <option key={id} value={id}>
-                        {label}
-                      </option>
-                    ))}
+                    {Object.entries(roleLabels)
+                      .filter(([id]) => id !== 'leader' || allowLeader || initial?.role === 'leader')
+                      .map(([id, label]) => (
+                        <option key={id} value={id}>
+                          {label}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 {role && <small>{access[role]}</small>}

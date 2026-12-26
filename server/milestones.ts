@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { Member, Milestone, User } from '../shared/types'
 import { orgKinds } from '../shared/types'
+import { unitNames } from '../shared/organization'
 import type { Query } from './database'
 import { audit, ensure, isAdmin, lagosDay, lookupMember, rows } from './store'
 
@@ -90,9 +92,20 @@ export async function recordChanges(
       effectiveDate,
     )
   }
-  const changes = [...orgKinds, 'relationship' as const]
-    .filter((k) => previous[k] !== next[k])
-    .map((k) => k + ' · ' + (previous[k] || 'Unassigned') + ' → ' + (next[k] || 'Unassigned'))
+  const changes = orgKinds.flatMap((kind) => {
+    const before = unitNames(previous, kind)
+    const after = unitNames(next, kind)
+    return isDeepStrictEqual(before, after)
+      ? []
+      : [kind + ' · ' + (before.join(', ') || 'Unassigned') + ' → ' + (after.join(', ') || 'Unassigned')]
+  })
+  if (previous.relationship !== next.relationship)
+    changes.push(
+      'relationship · ' +
+        (previous.relationship || 'Unassigned') +
+        ' → ' +
+        (next.relationship || 'Unassigned'),
+    )
   if (changes.length)
     await save(sql, actor, next.id, 'Assignment', changes.join(', ') + (reason ? ' · ' + reason : ''))
   if (previous.baptismYear !== next.baptismYear)

@@ -1,3 +1,4 @@
+import { unitNames } from './organization'
 import { dayOffset, eligible, type Summary } from './analytics'
 import type { Bootstrap } from './types'
 import type { GroupComparison } from './intelligence'
@@ -39,6 +40,9 @@ export function participationGroups(data: Bootstrap, stats: Summary, history: Su
     : 'Only ' +
       complete +
       ' of the last 8 Sundays have complete registers. Check the service schedule and sync outstanding attendance before comparing groups.'
+  const committees = new Map<string, GroupComparison>()
+  const zones = new Map<string, GroupComparison>()
+  const fellowships = new Map<string, GroupComparison>()
   const branches = new Map<string, GroupComparison>()
   const departments = new Map<string, GroupComparison>()
   if (comparable) {
@@ -48,16 +52,20 @@ export function participationGroups(data: Bootstrap, stats: Summary, history: Su
       const recent = recentDates.some((date) => byDate.get(date)?.has(m.id))
       const prior = priorDates.some((date) => byDate.get(date)?.has(m.id))
       for (const [key, map] of [
+        ['committee', committees],
+        ['zone', zones],
+        ['fellowship', fellowships],
         ['department', departments],
         ['branch', branches],
       ] as const) {
-        const name = m[key]?.trim()
-        if (!name) continue
-        const row = map.get(name) ?? { name, eligible: 0, recent: 0, prior: 0 }
-        row.eligible++
-        if (recent) row.recent++
-        if (prior) row.prior++
-        map.set(name, row)
+        for (const name of new Set(unitNames(m, key).map((value) => value.trim()))) {
+          if (!name) continue
+          const row = map.get(name) ?? { name, eligible: 0, recent: 0, prior: 0 }
+          row.eligible++
+          if (recent) row.recent++
+          if (prior) row.prior++
+          map.set(name, row)
+        }
       }
     }
   }
@@ -70,6 +78,9 @@ export function participationGroups(data: Bootstrap, stats: Summary, history: Su
     priorDates,
     comparable,
     coverageNote,
+    committees: visible(committees),
+    zones: visible(zones),
+    fellowships: visible(fellowships),
     branches: visible(branches),
     departments: visible(departments),
   }

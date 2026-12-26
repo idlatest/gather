@@ -382,3 +382,13 @@ test('failed responses, uncertain network outcomes and abandoned claims stay ter
   )
   assert(!JSON.stringify(issues).includes('@'))
 })
+
+test('a department preview includes members of a second team exactly once', async (t) => {
+  const f = await fixture(t, [
+    { department: 'Media', additionalDepartments: ['Choir'] },
+    { department: 'Other' },
+  ])
+  const result = await f.preview({ ...draft, department: 'Choir' })
+  assert.deepEqual(result.recipients, [{ id: memberId(1), channel: 'Email' }])
+  assert.deepEqual(f.calls, [])
+})

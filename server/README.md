@@ -30,6 +30,12 @@ Use separate accounts. Verify a member link or department before granting access
 
 Admin snapshots include `units`. Create groups with `POST /api/units`. Use the returned `version` for `PATCH /api/units/:id` or `POST /api/units/:id/archive`. Roster assignments use `POST /api/units/:id/members` with the member's current `profileVersion` when present. Leadership assignments confer no login privileges.
 
+Member records keep the first assignment in `committee`, `department` or `fellowship`. The optional arrays `additionalCommittees`, `additionalDepartments` and `additionalFellowships` each hold up to 49 more. Use `unitNames` and `hasUnit` from `shared/organization.ts` for roster and scope checks. Branch, zone and household remain single assignments.
+
+- `PATCH /api/organization/settings` accepts the current `orgSettings.version` as `version` and the booleans `branch`, `department` and `fellowship`. Only system administrators can change these settings.
+- `POST /api/units/:id/appointments` accepts `version`, `memberId`, `position`, `startDate` and an optional inclusive `endDate`. Send `version` and `endId` to end an active appointment.
+- `GET /api/units/:id/history` returns the membership and appointment timeline to administrators. Migration 10 records existing assignments without inventing start dates.
+
 Photos use authenticated GET and PATCH requests to `/api/members/:id/photo`. Only system administrators can patch `/api/branding`. Profile milestones and departures use `/api/members/:id/milestones` and `/api/members/:id/departure`. Offboarding rotates the card credential and member session revision.
 
 Use `GET /api/mfa` and `POST /api/mfa` to manage optional two-step verification and backup codes. If login returns HTTP 428, submit the credentials again with a second factor. `POST /api/recover` requires a saved code and issues no session. The original issuer key also protects authenticator enrollment. Test account recovery when restoring data. Follow the [recovery guide](../docs/account-recovery.md).

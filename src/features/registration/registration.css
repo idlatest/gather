@@ -1,6 +1,12 @@
 body:has(.register-dialog[open]) {
   overflow: hidden;
 }
+.toolbar.member-filters > .search-field {
+  min-width: min(230px, 100%);
+}
+.toolbar.member-filters select {
+  max-width: min(185px, 100%);
+}
 .register-dialog {
   --reg-primary: #126451;
   --reg-muted: #69717f;
@@ -166,9 +172,31 @@ body:has(.register-dialog[open]) {
   align-content: start;
   min-width: 0;
 }
-.reg-field > span {
+.reg-field > span,
+.reg-assignment > label {
   font-size: 13px;
   font-weight: 550;
+}
+.reg-assignment-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.reg-assignment-row button {
+  flex: none;
+  width: 40px;
+  padding: 0;
+  color: var(--reg-muted);
+}
+.register-dialog button.reg-add-assignment {
+  justify-self: start;
+  min-height: 32px;
+  color: var(--reg-primary);
+  font-size: 13px;
+  gap: 4px;
+  padding: 0 5px;
+  border: none;
 }
 .reg-field b {
   color: var(--reg-primary);

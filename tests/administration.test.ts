@@ -136,6 +136,26 @@ test('a fresh church can onboard its administrator and give scoped access to oth
     }
     render(h(WorkspaceContext.Provider, { value }, h(Administration)))
   }
+  await t.test('optional organization types can be hidden and restored by the owner', async () => {
+    displayAdministration()
+    await screen.findByText('Test Administrator')
+    const save = () => user.click(button('Save organization settings'))
+    const toggle = () => user.click(screen.getByRole('checkbox', { name: 'Departments' }))
+    const original = station.data!.orgSettings!
+    assert.equal(original.department, true)
+    await toggle()
+    await save()
+    await waitFor(() => assert.equal(station.data!.orgSettings?.department, false))
+    await assert.rejects(api('organization/settings', original, 'PATCH'), /settings changed/)
+    await assert.rejects(api('units', { kind: 'department', name: 'Music' }), /Enable this unit type/)
+    cleanup()
+    displayAdministration()
+    await screen.findByText('Test Administrator')
+    await toggle()
+    await save()
+    await waitFor(() => assert.equal(station.data!.orgSettings?.department, true))
+    cleanup()
+  })
   await t.test(
     'system settings support rename, limit self-edit and create another operator',
     async () => {

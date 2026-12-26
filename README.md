@@ -20,7 +20,7 @@ Local records live in `.data/live/gather.sqlite` with a matching `gather.sqlite.
 
 ## Set up your church
 
-Use the [church administration guide](docs/church-administration.md) for branches, departments, committees, fellowships, zones, leadership, households and participation reports. Open **Members** for profile photos, milestones, transfers and exits. **Calendar** lists birthdays and anniversaries. A system administrator can personalize the logo, accent colour and downloadable membership cards in **Administration**.
+Use the [church administration guide](docs/church-administration.md) to configure unit types, assign multiple committees, departments or fellowships, and track leadership terms and membership history. Each member can have one residential zone, primary branch and household. Open **Members** for profile photos, milestones, transfers and exits. **Calendar** lists birthdays and anniversaries. A system administrator can personalize the logo, accent colour and downloadable membership cards in **Administration**.
 
 In the account menu, open **Security & recovery**. Enroll an authenticator and store your single-use recovery codes separately. Follow the [recovery guide](docs/account-recovery.md) for a forgotten password or lost phone. These controls are available in local and hosted installations.
 
@@ -71,7 +71,7 @@ See the [analytics guide](docs/analytics.md) for metric definitions, report acce
 - Engagement uses six recorded Sundays. Consistent means four or more visits. Occasional means one to three. Members who joined during the window are shown separately. Use **Reports → Engagement** to inspect each score, compare twelve earlier Sundays with the latest six and review declines, improvements and extended absences. Leave, transfers and visitors are excluded from these absence signals.
 - Follow the [pastoral care guide](docs/pastoral-care.md) to welcome visitors, register them as members, assign officers and review participation changes. The in-app bell shows reminders and supervisor requests. Gather escalates cases three days past due and flags unavailable officers immediately. Keep confidential counselling notes out of the system.
 - **Reports** supports 7, 30, 90 and 365 day periods, service filters and CSV export. The participation denominator uses current eligible members and assignments. **Retention** compares new members and first-time visitors using 30-, 60- or 90-day windows. **Ask reports** uses a local question classifier and approved calculations. Try asking “What changed this month?” or “How many visitors returned within 60 days?”
-- **Reports → Intelligence** shows pastors and administrators a Sunday forecast, a planning range, historical error, branch and department comparisons and recommended actions. The [intelligence guide](docs/intelligence.md) explains the twelve-Sunday minimum and how to download a briefing.
+- **Reports → Intelligence** shows pastors and administrators a Sunday forecast, a planning range, historical error, group comparisons and recommended actions. The [intelligence guide](docs/intelligence.md) explains the twelve-Sunday minimum and how to download a briefing.
 - **Leadership** saves aggregate reports for each completed week and calendar month. Pastors and administrators can print or download them. Administrators can regenerate a report after late synchronization while preserving the original version.
 
 ## Rollout

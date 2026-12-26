@@ -1,8 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
+  maxAssignments,
+  unitNameKey,
+  hasUnit,
+  isEnabled,
+  isMultiple,
+  setUnitNames,
+  unitNames,
+} from '../shared/organization'
+import {
   departed,
   orgKinds,
+  type Appointment,
   type Member,
   type OrgKind,
   type OrgUnit,
@@ -10,8 +20,12 @@ import {
   type User,
 } from '../shared/types'
 import type { Query } from './database'
-import { audit, ensure, lookupMember, rows } from './store'
+import { audit, ensure, lagosDay, lookupMember, rows } from './store'
 import { recordChanges } from './milestones'
+import { readOrgSettings } from './org-settings'
+import { recordUnitEvent } from './unit-history'
+
+export { unitHistory, unitHistorySchema } from './unit-history'
 
 const name = z
   .string()
@@ -22,10 +36,27 @@ const name = z
 const nextVersion = z.number().int().positive()
 const scoped = (kind: OrgKind) => kind === 'department' || kind === 'fellowship'
 const active = (m: Member) => !departed(m) && m.status !== 'Visitor'
-const label = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
 const profiles = (sql: Query) => rows<Member>(sql, 'SELECT data FROM members WHERE retired=0')
-export const listUnits = (sql: Query) =>
-  rows<OrgUnit>(sql, 'SELECT data FROM org_units WHERE archived=0 ORDER BY name,id')
+const primaryPosition = (unit: OrgUnit) => (unit.kind === 'household' ? 'Household head' : 'Leader')
+
+function withTerms(unit: OrgUnit, terms: Appointment[]): OrgUnit {
+  return { ...unit, appointments: terms.length ? terms : undefined, leaderId: terms[0]?.memberId }
+}
+
+export async function listUnits(sql: Query) {
+  const today = lagosDay()
+  const units = await rows<OrgUnit>(sql, 'SELECT data FROM org_units WHERE archived=0 ORDER BY name,id')
+  return units.map((unit) => {
+    // Older groups know the leader, but the original date was never collected.
+    const terms =
+      unit.appointments ??
+      (unit.leaderId ? [{ id: unit.id, memberId: unit.leaderId, position: primaryPosition(unit) }] : [])
+    return withTerms(
+      unit,
+      terms.filter((term: Appointment) => !term.endDate || term.endDate >= today),
+    )
+  })
+}
 
 export async function organizationSchema(sql: Query) {
   await sql.run(
@@ -57,12 +88,40 @@ async function insert(sql: Query, kind: OrgKind, value: string, branchId?: strin
 export async function indexExisting(sql: Query) {
   const known = new Set<string>()
   for (const member of await profiles(sql))
-    for (const kind of orgKinds) {
-      const value = member[kind]
-      if (!value || known.has(kind + ':' + value)) continue
-      await insert(sql, kind, value)
-      known.add(kind + ':' + value)
-    }
+    for (const kind of orgKinds)
+      for (const value of unitNames(member, kind)) {
+        if (known.has(kind + ':' + value)) continue
+        await insert(sql, kind, value)
+        known.add(kind + ':' + value)
+      }
+}
+
+// Called once by the schema migration after the old register has been indexed.
+// Unknown historical dates stay blank instead of attributing them to the upgrade.
+export async function backfillUnitHistory(sql: Query) {
+  const units = new Map((await listUnits(sql)).map((unit) => [unit.kind + ':' + unit.name, unit]))
+  for (const member of await profiles(sql)) {
+    if (departed(member)) continue
+    for (const kind of orgKinds)
+      for (const value of unitNames(member, kind)) {
+        const unit = units.get(kind + ':' + value)
+        if (!unit) continue
+        await recordUnitEvent(sql, unit.id, member, 'Existing member', '', '', 'Existing assignment')
+        for (const term of unit.appointments ?? []) {
+          if (term.memberId === member.id)
+            await recordUnitEvent(
+              sql,
+              unit.id,
+              member,
+              'Appointed',
+              term.startDate ?? '',
+              '',
+              term.position,
+              term,
+            )
+        }
+      }
+  }
 }
 async function save(sql: Query, unit: OrgUnit) {
   const next = { ...unit, version: unit.version + 1 }
@@ -78,7 +137,7 @@ function available(units: OrgUnit[], kind: OrgKind, value: string, except?: stri
     (u) =>
       u.id !== except &&
       (u.kind === kind || (scoped(kind) && scoped(u.kind))) &&
-      label(value) === label(u.name),
+      unitNameKey(value) === unitNameKey(u.name),
   )
   ensure(!match, 'A group already uses this name. Check the directory for matching names.', 409)
 }
@@ -95,6 +154,7 @@ export async function createUnit(sql: Query, user: User, body: unknown) {
     .strict()
     .parse(body)
   const units = await listUnits(sql)
+  await checkEnabled(sql, input.kind, input.branchId)
   available(units, input.kind, input.name)
   parent(units, input.kind, input.branchId)
   const item = await insert(sql, input.kind, input.name, input.branchId)
@@ -117,32 +177,166 @@ async function writeProfile(sql: Query, profile: Member) {
   return updated
 }
 
-// Called by registration, CSV imports, profile edits and directory actions in the same transaction.
-export async function reconcileGroups(sql: Query, user: User, member: Member, known?: OrgUnit[]) {
+async function checkEnabled(sql: Query, kind: OrgKind, branchId?: string) {
+  const settings = await readOrgSettings(sql)
+  ensure(isEnabled(settings, kind), 'Enable this unit type in organization settings first.', 409)
+  ensure(!branchId || settings.branch, 'Enable branches in organization settings first.', 409)
+}
+
+async function logTerm(
+  sql: Query,
+  user: User,
+  unit: OrgUnit,
+  member: Member,
+  term: Appointment,
+  action: 'Appointed' | 'Ended',
+  date = lagosDay(),
+) {
+  await recordUnitEvent(sql, unit.id, member, action, date, user.name, term.position, term)
+  await audit(
+    sql,
+    user,
+    action === 'Appointed' ? 'Leadership assigned' : 'Leadership ended',
+    [unit.kind, unit.name, member.id, term.position, date, action === 'Appointed' && term.endDate]
+      .filter(Boolean)
+      .join(' · '),
+  )
+}
+
+// Registration, CSV imports, profile edits, moves and departures share one transaction.
+export async function reconcileGroups(
+  sql: Query,
+  user: User,
+  member: Member,
+  {
+    units: known,
+    previous,
+    reason,
+    date = lagosDay(),
+  }: {
+    units?: OrgUnit[]
+    previous?: Member
+    reason?: string
+    date?: string
+  } = {},
+) {
   const units = known ?? (await listUnits(sql))
+  const settings = await readOrgSettings(sql)
   for (const kind of orgKinds) {
-    const value = member[kind]
-    if (!value) continue
-    let unit = units.find((u) => u.kind === kind && u.name === value)
-    if (!unit) {
-      available(units, kind, value)
-      unit = await insert(sql, kind, value)
-      units.push(unit)
-      await audit(sql, user, 'Group created', kind + ' · ' + value)
+    for (const value of unitNames(member, kind)) {
+      ensure(
+        isEnabled(settings, kind) || (previous && hasUnit(previous, kind, value)),
+        'Enable this unit type in organization settings first.',
+        409,
+      )
+      let unit = units.find((u) => u.kind === kind && u.name === value)
+      if (!unit) {
+        available(units, kind, value)
+        unit = await insert(sql, kind, value)
+        units.push(unit)
+        await audit(sql, user, 'Group created', kind + ' · ' + value)
+      }
+      const branch = parent(units, kind, unit.branchId)
+      ensure(
+        !branch || branch.name === member.branch,
+        'Select the ' + (branch?.name ?? '') + ' branch or remove the ' + value + ' assignment.',
+        409,
+      )
     }
-    const branch = parent(units, kind, unit.branchId)
-    ensure(
-      !branch || branch.name === member.branch,
-      'Select the ' + (branch?.name ?? '') + ' branch or remove the ' + value + ' assignment.',
-      409,
-    )
   }
   for (const unit of units) {
-    if (unit.leaderId === member.id && (!active(member) || member[unit.kind] !== unit.name)) {
-      await save(sql, { ...unit, leaderId: undefined })
-      await audit(sql, user, 'Leadership ended', unit.kind + ' · ' + unit.name + ' · ' + member.id)
-    }
+    const before = !!previous && !departed(previous) && hasUnit(previous, unit.kind, unit.name)
+    const after = !departed(member) && hasUnit(member, unit.kind, unit.name)
+    if (before !== after)
+      await recordUnitEvent(
+        sql,
+        unit.id,
+        member,
+        after ? 'Joined' : 'Left',
+        date,
+        user.name,
+        reason ?? 'Assigned at registration',
+      )
+    if (!unit.appointments || (after && active(member))) continue
+    const removed = unit.appointments.filter((term) => term.memberId === member.id)
+    if (!removed.length) continue
+    for (const term of removed)
+      await logTerm(
+        sql,
+        user,
+        unit,
+        member,
+        term,
+        'Ended',
+        term.startDate && term.startDate > date ? lagosDay() : date,
+      )
+    await save(
+      sql,
+      withTerms(
+        unit,
+        unit.appointments.filter((term) => term.memberId !== member.id),
+      ),
+    )
   }
+}
+
+const appointment = z.union([
+  z
+    .object({
+      version: nextVersion,
+      memberId: z.string().min(1).max(120),
+      position: name,
+      startDate: z.iso.date(),
+      endDate: z.iso.date().optional(),
+    })
+    .strict(),
+  z.object({ version: nextVersion, endId: z.uuid() }).strict(),
+])
+
+export async function appoint(sql: Query, user: User, id: string, body: unknown) {
+  const input = appointment.parse(body)
+  const unit = selected(await listUnits(sql), id, input.version)
+  await checkEnabled(sql, unit.kind)
+  ensure(unit.kind !== 'household', 'Use the household head field for a family.')
+  const terms = unit.appointments ?? []
+  if ('endId' in input) {
+    const term = terms.find((item) => item.id === input.endId)
+    ensure(term, 'The position is no longer active. Refresh the unit.', 409)
+    const { profile } = await lookupMember(sql, term.memberId)
+    await logTerm(sql, user, unit, profile, term, 'Ended')
+    return save(
+      sql,
+      withTerms(
+        unit,
+        terms.filter((item) => item.id !== term.id),
+      ),
+    )
+  }
+  const { profile } = await lookupMember(sql, input.memberId)
+  ensure(
+    active(profile) && hasUnit(profile, unit.kind, unit.name),
+    'Choose a current member of this group as leader.',
+  )
+  const today = lagosDay()
+  ensure(
+    input.startDate >= profile.registrationDate && input.startDate <= today,
+    'Choose an appointment date from registration through today.',
+  )
+  ensure(!input.endDate || input.endDate >= today, 'The term must end today or later.')
+  ensure(
+    !terms.some((term) => unitNameKey(term.position) === unitNameKey(input.position)),
+    'This position is occupied. End the current term first.',
+    409,
+  )
+  const term: Appointment = {
+    id: randomUUID(),
+    memberId: input.memberId,
+    position: input.position,
+    startDate: input.startDate,
+    endDate: input.endDate,
+  }
+  await logTerm(sql, user, unit, profile, term, 'Appointed', input.startDate)
+  return save(sql, withTerms(unit, [...terms, term]))
 }
 
 export async function changeUnit(sql: Query, user: User, id: string, body: unknown, demo = false) {
@@ -157,23 +351,41 @@ export async function changeUnit(sql: Query, user: User, id: string, body: unkno
     .parse(body)
   const units = await listUnits(sql)
   const old = selected(units, id, edit.version)
-  const roster = (await profiles(sql)).filter((m) => m[old.kind] === old.name)
-  const next = {
+  const roster = (await profiles(sql)).filter((m) => hasUnit(m, old.kind, old.name))
+  let next: OrgUnit = {
     ...old,
     name: edit.name ?? old.name,
     branchId: edit.branchId === undefined ? old.branchId : (edit.branchId ?? undefined),
-    leaderId: edit.leaderId === undefined ? old.leaderId : (edit.leaderId ?? undefined),
   }
+  await checkEnabled(sql, old.kind, next.branchId)
   const branch = parent(units, old.kind, next.branchId)
   ensure(
     !branch || roster.every((m) => m.branch === branch.name),
     'Move every member to the selected branch first.',
     409,
   )
-  ensure(
-    !next.leaderId || roster.some((m) => m.id === next.leaderId && active(m)),
-    'Choose a current member of this group as leader.',
-  )
+  // Household heads and legacy clients use the original single-position input.
+  // Never replace a set of named leadership positions with a scalar update.
+  if (edit.leaderId !== undefined && (edit.leaderId ?? undefined) !== old.leaderId) {
+    const position = primaryPosition(old)
+    const current = old.appointments?.[0]
+    ensure(
+      !current || (old.appointments?.length === 1 && current.position === position),
+      'Manage the existing leadership positions separately.',
+      409,
+    )
+    if (current) {
+      const { profile } = await lookupMember(sql, current.memberId)
+      await logTerm(sql, user, old, profile, current, 'Ended')
+    }
+    if (edit.leaderId) {
+      const member = roster.find((m) => m.id === edit.leaderId && active(m))
+      ensure(member, 'Choose a current member of this group as leader.')
+      const term = { id: randomUUID(), memberId: member.id, position, startDate: lagosDay() }
+      await logTerm(sql, user, old, member, term, 'Appointed', term.startDate)
+      next = withTerms(next, [term])
+    } else next = withTerms(next, [])
+  }
   if (next.name !== old.name) {
     available(units, old.kind, next.name, id)
     if (scoped(old.kind)) {
@@ -201,7 +413,10 @@ export async function changeUnit(sql: Query, user: User, id: string, body: unkno
           ])
       }
     }
-    for (const member of roster) await writeProfile(sql, { ...member, [old.kind]: next.name })
+    for (const member of roster) {
+      const names = unitNames(member, old.kind).map((value) => (value === old.name ? next.name : value))
+      await writeProfile(sql, setUnitNames(member, old.kind, names))
+    }
   }
   const updated = await save(sql, next)
   await audit(
@@ -239,18 +454,31 @@ export async function assignMember(sql: Query, user: User, id: string, body: unk
     409,
   )
   const removing = input.action === 'remove'
-  ensure(
-    !removing || profile[unit.kind] === unit.name,
-    'This member no longer belongs to this group.',
-    409,
-  )
+  if (!removing) await checkEnabled(sql, unit.kind)
+  const names = unitNames(profile, unit.kind)
+  ensure(!removing || names.includes(unit.name), 'This member no longer belongs to this group.', 409)
   ensure(removing || unit.kind === 'household' || active(profile), 'Select a current member.')
   ensure(!input.relationship || unit.kind === 'household', 'Relationships apply to families only.')
-  const next = { ...profile }
-  if (removing) delete next[unit.kind]
-  else next[unit.kind] = unit.name
+  if (!removing && isMultiple(unit.kind)) {
+    ensure(
+      !names.some((value) => unitNameKey(value) === unitNameKey(unit.name)),
+      'This member already belongs to this group or a matching group.',
+      409,
+    )
+    ensure(
+      names.length < maxAssignments,
+      'Remove another assignment of this type before adding more.',
+      409,
+    )
+  }
+  const updatedNames = removing
+    ? names.filter((value) => value !== unit.name)
+    : isMultiple(unit.kind)
+      ? [...names, unit.name]
+      : [unit.name]
+  const next = setUnitNames(profile, unit.kind, updatedNames)
   if (unit.kind === 'household') next.relationship = removing ? undefined : input.relationship
-  await reconcileGroups(sql, user, next, units)
+  await reconcileGroups(sql, user, next, { units, previous: profile, reason: input.reason })
   const updated = await writeProfile(sql, next)
   await recordChanges(sql, user, updated, profile, input.reason)
   await audit(
@@ -268,7 +496,7 @@ export async function archiveUnit(sql: Query, user: User, id: string, body: unkn
   const item = selected(units, id, input.version)
   ensure(
     !units.some((u) => u.branchId === id) &&
-      !(await profiles(sql)).some((m) => m[item.kind] === item.name),
+      !(await profiles(sql)).some((m) => hasUnit(m, item.kind, item.name)),
     'Move linked groups and members before archiving.',
     409,
   )
