@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { OrgUnit, UnitHistoryEntry } from '../../../shared/types'
-import { Button, Dialog, Paginated, SearchBox } from '../../components/common'
+import { Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
 import { displayDate } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
 
 export function UnitHistory({ unit, close }: { unit: OrgUnit; close: () => void }) {
+  const { stats } = useChurch()
+  const displayId = (id: string) => stats.memberById.get(id)?.publicId ?? id
   const [entries, setEntries] = useState<UnitHistoryEntry[]>()
   const [query, setQuery] = useState('')
   const [error, setError] = useState('')
@@ -24,7 +26,7 @@ export function UnitHistory({ unit, close }: { unit: OrgUnit; close: () => void 
   }, [unit.id, attempt])
   const needle = query.trim().toLowerCase()
   const matches = entries?.filter((item) =>
-    [item.memberName, item.memberId, item.action, item.detail, item.by]
+    [item.memberName, item.memberId, displayId(item.memberId), item.action, item.detail, item.by]
       .join(' ')
       .toLowerCase()
       .includes(needle),
@@ -69,12 +71,12 @@ export function UnitHistory({ unit, close }: { unit: OrgUnit; close: () => void 
                   {items.map((item) => (
                     <li key={item.id} className="history-row">
                       <strong>
-                        {item.memberName || item.memberId} · {item.action}
+                        {item.memberName || displayId(item.memberId)} · {item.action}
                       </strong>
                       <small>{item.date ? displayDate(item.date, true) : 'Date unknown'}</small>
                       {item.detail && <p>{item.detail}</p>}
                       <small>
-                        {item.memberId}
+                        {displayId(item.memberId)}
                         {item.by && ' · Recorded by ' + item.by}
                       </small>
                     </li>

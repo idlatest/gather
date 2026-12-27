@@ -27,7 +27,7 @@ import {
   SearchBox,
   useChurch,
 } from '../../components/common'
-import { displayDate, fullName, memberMatches, today } from '../../lib/analytics'
+import { displayDate, fullName, memberMatches, membershipId, today } from '../../lib/analytics'
 import { directory, exportGroups, labels, unitKinds, type Directory, type Group } from './directory'
 import { GroupDialog, type Action } from './GroupDialog'
 import { UnitHistory } from './UnitHistory'
@@ -234,7 +234,7 @@ function Roster({
                   <div key={member.id} className="org-line">
                     <Person
                       member={member}
-                      subtitle={member.id + (household ? ' · ' + member.status : '')}
+                      subtitle={membershipId(member) + (household ? ' · ' + member.status : '')}
                     />
                     {household ? (
                       <button

@@ -42,7 +42,11 @@ Choose a reporting period to see participation and repeat visits. Each eligible 
 - **Membership history → Transfer or exit** records an effective date and reason. Confirmation ends card access, member sign-in and group leadership immediately. Earlier attendance and affiliations stay on record. Review any separate staff accounts. Reinstating a member requires issuing their current card again.
 - **Calendar** shows birthdays and wedding anniversaries by month. Select a day to filter the list. Leap-day celebrations appear on 28 February in other years. Review communication consent before making contact. Gather sends no automatic messages.
 
-## Personalize cards
+## Membership numbers and cards
+
+Gather assigns each profile a permanent number such as `COC-4827-KM`. The four digits and two letters are random and carry no information about seniority or joining date. Gather skips `0`, `1`, `I` and `O` to make the numbers easier to read.
+
+Existing profiles receive their numbers automatically on upgrade. Search **Members** by the new number or the old `CH-000001` ID. Printed QR codes still work. To update the printed number, save or print the card again. Use **Replace card** only when you need to invalidate a QR code. The membership number stays the same.
 
 Open **Administration → Church branding & membership cards** as the system administrator. Set a logo, accent, card message and photo preference. Save and review a card on screen before printing. **Save card** downloads the complete PNG. **Save QR** downloads just the credential. Replace a lost credential from the member profile. Existing printed cards retain their old design.
 

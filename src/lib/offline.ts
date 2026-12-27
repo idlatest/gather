@@ -134,6 +134,7 @@ function roster(data: Bootstrap): Bootstrap {
     expiresAt: data.expiresAt,
     members: data.members.map((m) => ({
       id: m.id,
+      publicId: m.publicId,
       firstName: m.firstName,
       surname: m.surname,
       qrHash: m.qrHash,

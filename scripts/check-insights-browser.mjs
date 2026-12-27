@@ -25,6 +25,9 @@ export async function checkInsights(page) {
   const find = page.getByLabel('Search name or member ID…')
   await find.fill('CH-000004')
   const row = page.locator('.eng-row')
+  const number = (await row.innerText()).match(/COC-[2-9]{4}-[A-HJ-NP-Z]{2}/)?.[0]
+  assert.ok(number)
+  await find.fill(number)
   await row.getByRole('button', { name: /Show dates for/ }).click()
   assert.equal(await row.locator('.eng-evidence time').count(), 18)
   await mobile('.eng-panel')
@@ -44,7 +47,10 @@ export async function checkInsights(page) {
     button('Export retention CSV').click(),
   ])
   assert.match(csv.suggestedFilename(), /^retention-60-days-.*\.csv$/)
-  assert.doesNotMatch(await readFile(await csv.path(), 'utf8'), /CH-\d+|@example|Emmanuel Sunday/)
+  assert.doesNotMatch(
+    await readFile(await csv.path(), 'utf8'),
+    /CH-\d+|COC-[2-9]{4}-[A-HJ-NP-Z]{2}|@example|Emmanuel Sunday/,
+  )
   await checkIntelligence(page)
   await button('Leadership').click()
   const picker = page.getByLabel('Saved leadership report')
@@ -64,7 +70,7 @@ export async function checkInsights(page) {
   const content = await readFile(await file.path(), 'utf8')
   assert.match(content, /Monthly leadership report/)
   assert.match(content, /Suggested actions/)
-  assert.doesNotMatch(content, /CH-\d+|@example|Emmanuel Sunday/)
+  assert.doesNotMatch(content, /CH-\d+|COC-[2-9]{4}-[A-HJ-NP-Z]{2}|@example|Emmanuel Sunday/)
   await page.emulateMedia({ media: 'print' })
   assert.equal(await page.locator('.leadership-paper').isVisible(), true)
   assert.equal(await page.locator('.sidebar').isVisible(), false)

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Download, FileSpreadsheet, Upload } from 'lucide-react'
 import type { Member, MemberInput, OrgSettings } from '../../../shared/types'
 import { unitNames } from '../../../shared/organization'
-import { download } from '../../lib/analytics'
+import { download, membershipId } from '../../lib/analytics'
 import {
   columns,
   columnEnabled,
@@ -136,7 +136,12 @@ export function ImportDialog({ members, orgSettings, onImport, onClose }: Props)
       try {
         const result = await onImport(data)
         setSource(undefined)
-        update(row, { saved: true, memberId: result?.id, selected: false, failure: undefined })
+        update(row, {
+          saved: true,
+          memberId: result ? membershipId(result) : undefined,
+          selected: false,
+          failure: undefined,
+        })
       } catch (cause) {
         const failure = cause instanceof Error ? cause.message : 'Unable to import this record.'
         update(row, { failure })

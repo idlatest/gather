@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '../server/app'
-import { dayOffset, today } from '../shared/analytics'
+import { dayOffset, membershipId, today } from '../shared/analytics'
 import type { Bootstrap, Member, Service } from '../shared/types'
 import type { MessagePreview, MessageStatus } from '../shared/messages'
 import { previewCSV, reconciliationCSV } from '../src/features/registration/csv'
@@ -39,7 +39,9 @@ try {
   const [row] = previewCSV(sheet, before.members).rows
   assert.deepEqual(row.errors, [])
   const member = (await admin('members', row.data)).json<Member>()
-  const mapping = reconciliationCSV([{ ...row, selected: true, saved: true, memberId: member.id }])
+  const mapping = reconciliationCSV([
+    { ...row, selected: true, saved: true, memberId: membershipId(member) },
+  ])
   const snapshot = await load()
   assert.equal(snapshot.members.length, before.members.length + 1)
   assert.ok(previewCSV(sheet, snapshot.members).rows[0].errors.length)

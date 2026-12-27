@@ -19,12 +19,19 @@ export const displayTime = (iso: string) =>
     minute: '2-digit',
   })
 export const fullName = (m: Member) => [m.firstName, m.surname].join(' ')
-export const memberMatches = (m: Member, q: string) =>
-  [m.firstName, m.middleName, m.surname, m.id, m.phone]
+export const membershipId = (m: Pick<Member, 'id' | 'publicId'>) => m.publicId ?? m.id
+export function memberMatches(m: Member, q: string) {
+  const search = q.trim().toLowerCase()
+  if (m.publicId && /\d/.test(search)) {
+    const code = search.toUpperCase().replace(/[-\s]/g, '')
+    if (m.publicId.replaceAll('-', '').includes(code)) return true
+  }
+  return [m.firstName, m.middleName, m.surname, m.id, m.phone]
     .join(' ')
     .toLowerCase()
     .replace(/\s+/g, ' ')
-    .includes(q.trim().toLowerCase())
+    .includes(search)
+}
 export const isRegistered = (m: Member) => !['Transferred', 'Exited', 'Visitor'].includes(m.status)
 export const eligible = (m: Member) => isRegistered(m) && m.status !== 'On Leave'
 export const average = (series: number[]) =>

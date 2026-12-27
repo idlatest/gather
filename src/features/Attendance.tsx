@@ -32,7 +32,15 @@ import {
   SearchBox,
   useChurch,
 } from '../components/common'
-import { displayDate, displayTime, eventOrder, fullName, memberMatches, today } from '../lib/analytics'
+import {
+  displayDate,
+  displayTime,
+  eventOrder,
+  fullName,
+  memberMatches,
+  membershipId,
+  today,
+} from '../lib/analytics'
 import { api, message } from '../lib/api'
 import { stationName } from '../lib/offline'
 
@@ -281,7 +289,7 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                                   <div>
                                     <b>{fullName(m)}</b>
                                     <small>
-                                      {m.id} · {m.department || m.status}
+                                      {membershipId(m)} · {m.department || m.status}
                                     </small>
                                   </div>
                                   <Button
@@ -497,7 +505,7 @@ export function Services() {
 }
 
 export function CorrectionDialog({ eventId, record }: { eventId?: string; record?: CheckIn }) {
-  const { data, admin, close, station, notify } = useChurch()
+  const { data, stats, admin, close, station, notify } = useChurch()
   const [error, setError] = useState('')
   return (
     <Dialog title={admin ? 'Correct attendance' : 'Request correction'} onClose={close}>
@@ -533,7 +541,9 @@ export function CorrectionDialog({ eventId, record }: { eventId?: string; record
       >
         {record ? (
           <p>
-            Remove the check-in for <b>{record.memberId}</b> at {displayTime(record.at)} on{' '}
+            Remove the check-in for{' '}
+            <b>{stats.memberById.get(record.memberId)?.publicId ?? record.memberId}</b> at{' '}
+            {displayTime(record.at)} on{' '}
             {displayDate(new Date(Date.parse(record.at) + 3600000).toISOString().slice(0, 10), true)}.
             The original record stays in the audit history.
           </p>
@@ -558,7 +568,7 @@ export function CorrectionDialog({ eventId, record }: { eventId?: string; record
                 <option value="">Select a person</option>
                 {data.members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {fullName(m)} · {m.id}
+                    {fullName(m)} · {membershipId(m)}
                   </option>
                 ))}
               </select>

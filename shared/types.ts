@@ -73,6 +73,8 @@ export type Milestone = {
 }
 export type Member = {
   id: string
+  // Issued by Gather. Older offline snapshots may only contain the internal id.
+  publicId?: string
   profileVersion?: number
   firstName: string
   surname: string
@@ -119,7 +121,7 @@ export type Member = {
 export function departed(m: Pick<Member, 'status'>) {
   return m.status === 'Transferred' || m.status === 'Exited'
 }
-export type MemberInput = Omit<Member, 'id' | 'qrHash' | 'profileVersion'> & {
+export type MemberInput = Omit<Member, 'id' | 'publicId' | 'qrHash' | 'profileVersion'> & {
   reason?: string
   duplicateOverrideReason?: string
 }

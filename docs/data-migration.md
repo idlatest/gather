@@ -57,4 +57,6 @@ Choose **Import selected**. A server failure stops the batch and preserves earli
 
 **Download reconciliation CSV before closing.** The dialog holds this report in memory. `member-reconciliation.csv` includes `sourceRow`, `legacyId`, `memberId`, `status` and `notes`. Only `Imported` rows have confirmed new IDs. `Selected` and `Skipped` rows have no confirmed save. Review `Blocked` and `Failed` rows with the administrator. Refresh the directory and upload only corrected unsaved rows.
 
+The `memberId` column contains the permanent card number, for example `COC-4827-KM`. Keep earlier reconciliation files with `CH-` IDs. Gather can still use them to match attendance.
+
 Check a sample before the next batch. Protect the mapping like the original spreadsheet and follow the church’s approved retention policy.

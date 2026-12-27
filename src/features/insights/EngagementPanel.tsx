@@ -8,6 +8,8 @@ import {
   dayOffset,
   today,
   fullName,
+  memberMatches,
+  membershipId,
   type EngagementRow,
   type Summary,
 } from '../../lib/analytics'
@@ -62,7 +64,7 @@ function Participant({ row, recent, prior }: { row: EngagementRow; recent: Sunda
         <Person
           member={member}
           subtitle={[
-            member.id,
+            membershipId(member),
             member.zone,
             ...unitNames(member, 'committee'),
             ...unitNames(member, 'department'),
@@ -173,7 +175,8 @@ function Participation({ stats }: { stats: Summary }) {
     return rows
       .filter((row) => {
         const { member } = row
-        if (text && !(fullName(member) + ' ' + member.id).toLowerCase().includes(text)) return false
+        if (text && !fullName(member).toLowerCase().includes(text) && !memberMatches(member, text))
+          return false
         if (filter === 'For review') return !!row.review
         if (filter === 'Active follow-up') return row.assigned && row.assigned.status !== 'Completed'
         return filter === 'All patterns' || filter === row.pattern

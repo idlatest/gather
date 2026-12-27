@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { membershipId } from '../shared/analytics'
 import { departed, type Branding, type Member, type User } from '../shared/types'
 import type { Query } from './database'
 import { qrToken } from './identity'
@@ -34,11 +35,12 @@ export async function batchCards(sql: Query, user: User, secret: string, body: u
     const member = JSON.parse(row.data) as Member
     ensure(
       member.status !== 'Visitor' && !departed(member),
-      'Choose current members only. Check ' + id + '.',
+      'Choose current members only. Check ' + membershipId(member) + '.',
       409,
     )
     return {
       id,
+      publicId: member.publicId,
       name: member.firstName + ' ' + member.surname,
       token: qrToken(secret, row.nonce),
       ...(row.image && { photo: row.image }),

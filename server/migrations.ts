@@ -18,6 +18,7 @@ import {
 import { milestoneSchema } from './milestones'
 import { mediaSchema } from './media'
 import { mfaSchema } from './mfa'
+import { membershipNumberSchema } from './membership-numbers'
 
 export const schemaSteps = [
   schema,
@@ -30,6 +31,7 @@ export const schemaSteps = [
   leadershipSchema,
   messageSchema,
   unitHistorySchema,
+  membershipNumberSchema,
 ]
 
 export async function setting(sql: Query, key: string) {

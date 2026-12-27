@@ -23,6 +23,7 @@ import {
   download,
   eligible,
   eventOrder,
+  membershipId,
   pct,
   today,
   visitorReturn,
@@ -461,7 +462,7 @@ function RequestReview({ request }: { request: CorrectionRequest }) {
       <div>
         <h3>
           {action === 'add' ? 'Add' : 'Remove'} attendance · {member?.firstName} {member?.surname} (
-          {memberId})
+          {member ? membershipId(member) : memberId})
         </h3>
         <small>
           {service?.name} · {service?.date} · {service?.time} · requested by {by}

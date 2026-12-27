@@ -32,7 +32,7 @@ import {
 } from 'lucide-react'
 import type { Bootstrap, Member, Workspace as WorkspaceInfo } from '../shared/types'
 import { useStation, type Station } from './lib/use-station'
-import { memberMatches, summarize, today } from './lib/analytics'
+import { memberMatches, membershipId, summarize, today } from './lib/analytics'
 import { api, message } from './lib/api'
 import {
   Avatar,
@@ -555,7 +555,11 @@ function Panels({ panel: p }: { panel: Panel }) {
             p.type === 'edit' ? 'PATCH' : 'POST',
           )
           await station.reload()
-          notify((p.type === 'edit' ? 'Profile updated' : 'Registration saved') + ' · ' + record.id)
+          notify(
+            (p.type === 'edit' ? 'Profile updated' : 'Registration saved') +
+              ' · ' +
+              membershipId(record),
+          )
         }}
       />
     )
@@ -634,7 +638,8 @@ function Panels({ panel: p }: { panel: Panel }) {
         </div>
       </Dialog>
     )
-  if (p.type === 'sync')
+  if (p.type === 'sync') {
+    const displayId = (id: string) => stats.memberById.get(id)?.publicId ?? id
     return (
       <Dialog title="Sync status" onClose={close}>
         <div className="stack">
@@ -650,7 +655,7 @@ function Panels({ panel: p }: { panel: Panel }) {
           )}
           {station.pending.map((r) => (
             <div className="mini-line" key={r.id}>
-              {r.memberId}
+              {displayId(r.memberId)}
               <small>
                 {stats.eventById.get(r.eventId)?.name} · {r.method}
               </small>
@@ -659,7 +664,7 @@ function Panels({ panel: p }: { panel: Panel }) {
           {station.conflicts.map((r) => (
             <p key={r.id} className="callout warning">
               {r.record
-                ? r.record.memberId +
+                ? displayId(r.record.memberId) +
                   ' · ' +
                   (stats.eventById.get(r.record.eventId)?.name || r.record.eventId)
                 : r.id.slice(0, 8)}{' '}
@@ -678,6 +683,7 @@ function Panels({ panel: p }: { panel: Panel }) {
         </div>
       </Dialog>
     )
+  }
   return (
     <Dialog title="Help & support" onClose={close}>
       <div className="stack">

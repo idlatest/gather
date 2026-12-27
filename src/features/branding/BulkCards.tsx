@@ -7,7 +7,7 @@ import {
   type UnitFilters,
 } from '../registration/UnitFilters'
 import { Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
-import { fullName, isRegistered, memberMatches } from '../../lib/analytics'
+import { fullName, isRegistered, memberMatches, membershipId } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
 import { BulkSheets, type PrintableCard } from './BulkSheets'
 
@@ -69,7 +69,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
   const stamp = JSON.stringify([
     church,
     data.branding?.revision,
-    ...selected.map((m) => [m.id, m.qrHash, m.profileVersion, data.photoVersions?.[m.id]]),
+    ...selected.map((m) => [m.id, m.publicId, m.qrHash, m.profileVersion, data.photoVersions?.[m.id]]),
   ])
   const ready = preview?.stamp === stamp && !removed
   const firstIndex =
@@ -104,9 +104,14 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
           throw Error('Church branding changed. Reload the directory and prepare the cards again.')
         if (
           batch.cards.length !== ids.length ||
-          batch.cards.some((card, i) => card.id !== ids[i] || !card.token)
+          batch.cards.some(
+            (card, i) =>
+              card.id !== ids[i] || !card.token || card.publicId !== selected[offset + i]?.publicId,
+          )
         )
-          throw Error('The server returned an incomplete batch. Retry before printing.')
+          throw Error(
+            'The cards do not match the selection. Reload the directory and prepare the cards again.',
+          )
         const images = batch.cards.flatMap((card) => (card.photo ? [card.photo] : []))
         if (!offset && data.branding?.logo) images.push(data.branding.logo)
         if (images.length) {
@@ -232,7 +237,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                           onChange={(e) => select([member.id], e.target.checked)}
                         />
                         <span>
-                          {fullName(member)} <small>{member.id}</small>
+                          {fullName(member)} <small>{membershipId(member)}</small>
                         </span>
                         <small>{unitSummary(member, data.orgSettings) || member.status}</small>
                       </label>

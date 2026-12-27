@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { membershipId } from '../shared/analytics'
 import { recordChanges, mergeMilestones } from './milestones'
 import { reconcileGroups } from './organization'
 import { departed, orgKinds } from '../shared/types'
@@ -180,14 +181,14 @@ export async function saveMember(
   const matches = all.flatMap((m) => {
     if (m.id === target) return []
     const field = duplicateReason(data, m, previous)
-    return field ? [{ field, id: m.id }] : []
+    return field ? [{ field, id: m.id, label: membershipId(m) }] : []
   })
   const conflict = matches.find((m) => m.field === 'email') ?? matches[0]
   if (conflict) {
     ensure(
       conflict.field !== 'email' && duplicateOverrideReason && manager,
       manager
-        ? 'Possible duplicate ' + conflict.field + ' in ' + conflict.id
+        ? 'Possible duplicate ' + conflict.field + ' in ' + conflict.label
         : 'Contact an administrator to check for duplicates',
       409,
     )
@@ -201,6 +202,7 @@ export async function saveMember(
     const updated = {
       id: previous.id,
       ...data,
+      publicId: previous.publicId,
       qrHash: previous.qrHash,
       profileVersion: (previous.profileVersion ?? 0) + 1,
     }

@@ -6,11 +6,12 @@ import {
   type HistoryResult,
 } from '../../../shared/history-import'
 import { departed, type Bootstrap, type Service } from '../../../shared/types'
-import { fullName } from '../../lib/analytics'
+import { fullName, membershipId } from '../../lib/analytics'
 
 export const template = 'memberId,date,time,service,present,checkIn\r\n'
 export type HistoryRow = HistoryResult & {
   label?: string
+  displayId?: string
   item?: HistoryItem
   warning?: string
   selected: boolean
@@ -41,7 +42,7 @@ function parse(source: string, limit: number) {
     throw Error('Use distinct, non-empty column headings.')
   return { fields, records }
 }
-function idMap(source: string) {
+function idMap(source: string, resolveId: (id: string) => string) {
   const { fields, records } = parse(source, 5000)
   const legacy = fields.indexOf('legacyid'),
     member = fields.indexOf('memberid'),
@@ -59,10 +60,10 @@ function idMap(source: string) {
       /[\p{Cc}\p{Cf}]/u.test(value)
     )
       throw Error('Unsafe legacy ID on mapping row ' + row + '.')
+    const memberId = resolveId(cells[member])
     const mapped = ids.get(value)
-    if (mapped && mapped !== cells[member])
-      throw Error('Conflicting legacy ID on mapping row ' + row + '.')
-    ids.set(value, cells[member])
+    if (mapped && mapped !== memberId) throw Error('Conflicting legacy ID on mapping row ' + row + '.')
+    ids.set(value, memberId)
   }
   if (!ids.size) throw Error('No imported ID mappings were found.')
   return ids
@@ -84,8 +85,17 @@ export function readHistory(
   const parts = ['date', 'time', 'service'].filter((k) => fields.includes(k))
   if (parts.length !== 3 && (!fields.includes('eventid') || parts.length))
     throw Error('Use eventId or all three fields date, time and service.')
-  const ids = mapping ? idMap(mapping) : undefined
   const members = new Map(data.members.map((m) => [m.id, m]))
+  const publicIds = new Map<string, string>()
+  for (const { id, publicId } of data.members) {
+    if (!publicId) continue
+    if (publicIds.has(publicId) || members.has(publicId))
+      throw Error('Ambiguous membership number. Check the member directory.')
+    publicIds.set(publicId, id)
+  }
+  // Both generations of reconciliation files must resolve to the same attendance key.
+  const resolveId = (id: string) => publicIds.get(id.toUpperCase()) ?? id
+  const ids = mapping ? idMap(mapping, resolveId) : undefined
   const services = new Map(data.events.map((e) => [e.id, e]))
   const bySlot = new Map<string, Service | null>()
   for (const event of data.events) {
@@ -103,9 +113,9 @@ export function readHistory(
     const mapped = ids?.get(legacy)
     if (legacy && !mapped)
       return blocked(ids ? 'Unknown legacy ID.' : 'Provide a member ID mapping CSV.')
-    if (mapped && get('memberid') && mapped !== get('memberid'))
-      return blocked('Member and legacy ID disagree.')
-    const person = members.get(mapped || get('memberid'))
+    const direct = resolveId(get('memberid'))
+    if (mapped && direct && mapped !== direct) return blocked('Member and legacy ID disagree.')
+    const person = members.get(mapped || direct)
     if (!person) return blocked('Unknown member ID.')
     const date = get('date'),
       time = get('time'),
@@ -152,6 +162,7 @@ export function readHistory(
       row,
       item,
       label: fullName(person),
+      displayId: membershipId(person),
       status: 'Ready',
       warning: warnings.join(' '),
       selected: !warnings.length,

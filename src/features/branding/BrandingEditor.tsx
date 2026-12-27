@@ -144,7 +144,7 @@ function BrandingForm({ saved }: { saved?: Branding }) {
             {cardPhoto && <UserRound size={28} aria-hidden />}
             <div>
               <h3>Member name</h3>
-              <small>CH-000000</small>
+              <small>COC-4827-KM</small>
             </div>
           </div>
           {cardNote.trim() && <div className="card-note">{cardNote.trim()}</div>}

@@ -71,6 +71,36 @@ test('attendance CSV resolves IDs without guessing, preserving leading zeros and
   }
 })
 
+test('new card numbers and older Gather IDs resolve to a single attendance record', () => {
+  const publicId = 'COC-4827-KM'
+  const directory = { ...data, members: [{ ...member, publicId }] }
+  const currentMapping = header + '2,00A,COC-4827-KM,Imported,'
+  const source = 'legacyId,memberId,eventId,present\n'
+  const [direct, repeated, unknown] = readHistory(
+    source + ',coc-4827-km,first,yes\n00A,CH-000001,first,yes\n,COC-4827-KZ,first,yes',
+    currentMapping,
+    directory,
+  )
+  assert.equal(direct.displayId, publicId)
+  assert.equal(direct.item?.memberId, member.id)
+  assert.match(repeated.detail!, /Repeated/)
+  assert.match(unknown.detail!, /Unknown member/)
+  for (const map of [mapping, currentMapping, mapping + '\n5,00A,COC-4827-KM,Imported,']) {
+    const [row] = readHistory(source + '00A,COC-4827-KM,first,yes', map, directory)
+    assert.equal(row.displayId, publicId)
+    assert.equal(row.item?.memberId, member.id)
+    assert.equal(row.selected, true)
+  }
+  assert.throws(
+    () =>
+      readHistory(legacy, mapping, {
+        ...directory,
+        members: [...directory.members, { ...member, id: 'CH-000002', publicId }],
+      }),
+    /Ambiguous/,
+  )
+})
+
 test('ambiguous identities, unconfirmed visits and conflicting times stay out of the selection', () => {
   const csv = 'memberId,eventId,present,checkIn\n'
   const rows = readHistory(
@@ -155,6 +185,7 @@ test('admin preview and commit revalidate the workspace, member and service, log
     password: randomUUID(),
   })
   const person = (await owner('members', profile)).json<Member>()
+  assert.ok(person.publicId)
   const service = async (time: string, date = event.date) =>
     (await owner('events', { name: event.name, type: event.type, time, date })).json<Service>()
   const first = await service('09:00')
@@ -167,11 +198,14 @@ test('admin preview and commit revalidate the workspace, member and service, log
   const items = readHistory(
     'memberId,eventId,present,checkIn\n' +
       [first, second, third, current, future]
-        .map((s, i) => [person.id, s.id, 'yes', i === 0 ? '00:02' : ''].join(','))
+        .map((s, i) =>
+          [i === 0 ? person.publicId : person.id, s.id, 'yes', i === 0 ? '00:02' : ''].join(','),
+        )
         .join('\n'),
     undefined,
     snapshot,
   ).map((r) => r.item!)
+  assert.ok(items.every((item) => item.memberId === person.id))
   const path = 'attendance/import'
   const body = {
     items: items.slice(0, 2),

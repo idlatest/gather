@@ -9,7 +9,7 @@ import {
 } from '../../../shared/types'
 import { hasUnit, isEnabled, isMultiple, unitNames } from '../../../shared/organization'
 import { Avatar, Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
-import { fullName, memberMatches, today } from '../../lib/analytics'
+import { fullName, memberMatches, membershipId, today } from '../../lib/analytics'
 import { api, ApiError, message } from '../../lib/api'
 import { byName, canHaveBranch, labels, unitKinds, type Group } from './directory'
 
@@ -55,7 +55,7 @@ function MemberPicker({
         <Avatar name={fullName(selected)} />
         <span>
           <strong>{fullName(selected)}</strong>
-          <small>{selected.id}</small>
+          <small>{membershipId(selected)}</small>
         </span>
         <Button type="button" size="sm" variant="outline" onClick={() => choose()}>
           Change
@@ -108,7 +108,7 @@ function MemberPicker({
                   <span>
                     <strong>{fullName(person)}</strong>
                     <small>
-                      {person.id} ·{' '}
+                      {membershipId(person)} ·{' '}
                       {leader
                         ? person.status
                         : unitNames(person, group.unit.kind).join(', ') || 'Unassigned'}

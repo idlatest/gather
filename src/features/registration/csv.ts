@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import { csv } from '../../lib/analytics'
+import { csv, membershipId } from '../../lib/analytics'
 import type { Member, MemberInput, OrgSettings } from '../../../shared/types'
 import { extraKeys, isEnabled } from '../../../shared/organization'
 import { memberNameKey, normalizePhone } from '../../../shared/dedup'
@@ -235,7 +235,7 @@ export function previewSheet(
     if (person.phone) phones.set(normalizePhone(person.phone), label)
     if (person.email) emails.set(person.email.toLowerCase(), label)
   }
-  for (const member of members) remember(member, member.id)
+  for (const member of members) remember(member, membershipId(member))
 
   const rows: PreviewRow[] = body.map(({ values, row }) => {
     const errors: string[] = []

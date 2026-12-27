@@ -15,6 +15,7 @@ import type {
 } from '../shared/types'
 import type { Query } from './database'
 import { digest, qrToken, randomKey } from './identity'
+import { issueMembershipNumber } from './membership-numbers'
 
 export const lagosDay = (time = Date.now()) => new Date(time + 3600000).toISOString().slice(0, 10)
 export const memberId = (n: number) => 'CH-' + String(n).padStart(6, '0')
@@ -65,7 +66,11 @@ export async function lookupMember(sql: Query, id: string) {
 
 export async function insertMember(sql: Query, secret: string, profile: Member) {
   const nonce = randomKey()
-  const data = { ...profile, qrHash: digest(qrToken(secret, nonce)) }
+  const data = {
+    ...profile,
+    publicId: await issueMembershipNumber(sql),
+    qrHash: digest(qrToken(secret, nonce)),
+  }
   await sql.run('INSERT INTO members (id,nonce,data) VALUES (?,?,?)', [
     data.id,
     nonce,
@@ -109,6 +114,7 @@ function visibleProfile(m: Member, user: User, allowed: boolean): Member {
   } = m
   const basic = {
     id,
+    publicId: m.publicId,
     firstName,
     surname,
     registrationType,
@@ -123,6 +129,7 @@ function visibleProfile(m: Member, user: User, allowed: boolean): Member {
     // A secondary assignment can qualify a member without revealing their other groups.
     return {
       id,
+      publicId: m.publicId,
       firstName,
       surname,
       registrationType,

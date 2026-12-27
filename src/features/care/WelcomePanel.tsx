@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import { taskKind } from '../../../shared/care'
 import { welcomeQueue, welcomeStages, type WelcomeRow, type WelcomeStage } from '../../../shared/welcome'
 import { Button, Paginated, Person, SearchBox, useChurch } from '../../components/common'
-import { displayDate, fullName, today } from '../../lib/analytics'
+import { displayDate, fullName, memberMatches, membershipId, today } from '../../lib/analytics'
 
 const colors = {
   'Awaiting assignment': 'amber',
@@ -20,7 +20,10 @@ function Arrival({ row }: { row: WelcomeRow }) {
   return (
     <article className="welcome-row" aria-label={fullName(member)}>
       <div className="welcome-name">
-        <Person member={member} subtitle={member.id + (visitor ? ' · Visitor' : ' · New member')} />
+        <Person
+          member={member}
+          subtitle={membershipId(member) + (visitor ? ' · Visitor' : ' · New member')}
+        />
         <small>Registered {displayDate(member.registrationDate, true)}</small>
       </div>
       <div>
@@ -99,7 +102,7 @@ export function WelcomePanel() {
     if (visits === 'No visits' && row.visits !== 0) return false
     if (visits === 'One visit' && row.visits !== 1) return false
     if (visits === 'Repeat visits' && row.visits < 2) return false
-    return !text || (fullName(member) + ' ' + member.id).toLowerCase().includes(text)
+    return !text || fullName(member).toLowerCase().includes(text) || memberMatches(member, text)
   })
   const matches = stage ? filtered.filter((row) => row.stage === stage) : filtered
   return (

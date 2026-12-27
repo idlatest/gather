@@ -8,7 +8,7 @@ import {
 } from '../../../shared/care'
 import { departed, taskResults, type Member, type Task, type TaskKind } from '../../../shared/types'
 import { Button, Dialog, useChurch } from '../../components/common'
-import { dayOffset, displayDate, displayTime, fullName, today } from '../../lib/analytics'
+import { dayOffset, displayDate, displayTime, fullName, membershipId, today } from '../../lib/analytics'
 import { api, ApiError, message } from '../../lib/api'
 
 type Props = { task?: Task; member?: Member; reason?: string; kind?: TaskKind }
@@ -266,7 +266,7 @@ function TaskForm({ task, member, reason, kind }: Props) {
                     .filter((m) => !departed(m))
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {fullName(m)} · {m.id}
+                        {fullName(m)} · {membershipId(m)}
                       </option>
                     ))}
                 </select>

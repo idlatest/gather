@@ -22,15 +22,15 @@ const custom = [
 test('common headings preserve original row numbers while keeping old IDs outside the profile', () => {
   const { rows, ignored } = previewCSV(
     [
-      '\uFEFFMember No.,Given Name,Family Name,Joining Date,Data Consent,Signed Name,Date Signed,Mobile,Communication Consent,Campus,role,qrHash',
+      '\uFEFFMember No.,Given Name,Family Name,Joining Date,Data Consent,Signed Name,Date Signed,Mobile,Communication Consent,Campus,role,qrHash,publicId',
       '',
-      '00042,Ada,Example,2024-01-05,Yes,Ada Example,2024-01-05,08000100001,no,Central,admin,fake',
+      '00042,Ada,Example,2024-01-05,Yes,Ada Example,2024-01-05,08000100001,no,Central,admin,fake,COC-4827-KM',
       '',
-      '420,Ada,Example,2024-01-05,Yes,Ada Example,2024-01-05,08000100002,yes,Central,admin,fake',
+      '420,Ada,Example,2024-01-05,Yes,Ada Example,2024-01-05,08000100002,yes,Central,admin,fake,COC-4827-KM',
     ].join('\r\n'),
     [],
   )
-  assert.deepEqual(ignored, ['role', 'qrHash'])
+  assert.deepEqual(ignored, ['role', 'qrHash', 'publicId'])
   assert.equal(rows[0].row, 3)
   assert.equal(rows[1].row, 5)
   assert.equal(rows[0].legacyId, '00042')
@@ -38,7 +38,7 @@ test('common headings preserve original row numbers while keeping old IDs outsid
   assert.equal(rows[0].data.branch, 'Central')
   assert.equal(rows[0].data.phone, '08000100001')
   assert.equal(rows[0].data.contactConsent, false)
-  for (const key of ['legacyId', 'id', 'role', 'qrHash']) assert.ok(!(key in rows[0].data))
+  for (const key of ['legacyId', 'id', 'role', 'qrHash', 'publicId']) assert.ok(!(key in rows[0].data))
   assert.equal(rows[1].data.contactConsent, true)
   assert.match(rows[1].errors.join(' '), /duplicate of row 3/)
 })
@@ -162,7 +162,7 @@ test('reviewing mapped columns preserves manual selection on Back and locks IDs 
       onClose() {},
       onImport: async (data) => {
         saved.push(data)
-        return { ...data, id: 'CH-000024', qrHash: 'hidden' }
+        return { ...data, id: 'CH-000024', publicId: 'COC-4827-KM', qrHash: 'hidden' }
       },
     }),
   )
@@ -184,7 +184,7 @@ test('reviewing mapped columns preserves manual selection on Back and locks IDs 
   await user.click(button('Review columns'))
   await user.click(button('Back'))
   await user.click(button('Import selected (1)'))
-  await screen.findByText('Legacy ID 0001 → CH-000024')
+  await screen.findByText('Legacy ID 0001 → COC-4827-KM')
   assert.equal(saved.length, 1)
   assert.ok(!('legacyId' in saved[0]))
   assert.equal(screen.queryByText('Review columns'), null)

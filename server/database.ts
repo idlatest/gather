@@ -5,6 +5,7 @@ type Param = string | number | null
 type Row = Record<string, unknown>
 
 export interface Query {
+  readonly dialect: 'postgres' | 'sqlite'
   all<R extends Row>(statement: string, params?: Param[]): Promise<R[]>
   run(statement: string, params?: Param[]): Promise<number>
 }
@@ -32,6 +33,7 @@ export async function openDatabase(url: string | undefined, path: string): Promi
           // across API instances. Unique DB constraints additionally enforce one check-in.
           if (write) await client.query('SELECT pg_advisory_xact_lock(4826902)')
           const result = await action({
+            dialect: 'postgres',
             async all<R extends Row>(statement: string, params: Param[] = []) {
               return (await client.query<R>(numberParams(statement), params)).rows
             },
@@ -57,6 +59,7 @@ export async function openDatabase(url: string | undefined, path: string): Promi
   const db = new DatabaseSync(path)
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;')
   const sql: Query = {
+    dialect: 'sqlite',
     async all<R extends Row>(statement: string, params: Param[] = []) {
       return db.prepare(statement).all(...params) as R[]
     },

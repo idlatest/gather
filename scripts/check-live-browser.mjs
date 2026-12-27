@@ -138,6 +138,16 @@ try {
   await mobile()
   await button('Members').click()
   await button('View profile').click()
+  const [publicId] = (await page.locator('.profile-head small').innerText()).split(' · ')
+  assert.match(publicId, /^COC-[2-9]{4}-[A-HJ-NP-Z]{2}$/)
+  const [profileFile] = await Promise.all([
+    page.waitForEvent('download'),
+    button('Export profile').click(),
+  ])
+  assert.equal(profileFile.suggestedFilename(), publicId + '.json')
+  const profile = JSON.parse(await readFile(await profileFile.path(), 'utf8'))
+  assert.equal(profile.id, publicId)
+  assert.equal(profile.qrHash, undefined)
   await page.getByLabel('Choose photo').setInputFiles(png)
   await button('Save photo').click()
   await page.locator('.profile-head img.member-portrait').waitFor()
@@ -148,8 +158,12 @@ try {
   await button('Save milestone').click()
   await page.getByText('Foundations course', { exact: true }).waitFor()
   await button('Membership card').click()
+  assert.equal(await page.locator('.membership-card .card-owner p').textContent(), publicId)
+  await mobile()
+  const [qrFile] = await Promise.all([page.waitForEvent('download'), button('Save QR').click()])
+  assert.equal(qrFile.suggestedFilename(), publicId + '-qr.svg')
   const [file] = await Promise.all([page.waitForEvent('download'), button('Save card').click()])
-  assert.equal(file.suggestedFilename(), 'CH-000001-card.png')
+  assert.equal(file.suggestedFilename(), publicId + '-card.png')
   assert.equal(await file.failure(), null)
   // Decode the actual download. The attendance desk never reads profile data or an API token.
   await page.addScriptTag({ path: resolve('node_modules/jsqr/dist/jsQR.js') })

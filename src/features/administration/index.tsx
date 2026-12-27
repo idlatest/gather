@@ -79,7 +79,8 @@ function ChurchSettings() {
 }
 
 function Accounts() {
-  const { data, station, notify } = useChurch()
+  const { data, stats, station, notify } = useChurch()
+  const linkedId = (id?: string) => (id ? (stats.memberById.get(id)?.publicId ?? id) : undefined)
   const [accounts, setAccounts] = useState<Account[] | null>(null)
   const [revision, refresh] = useState(0)
   const [error, setError] = useState('')
@@ -104,7 +105,14 @@ function Accounts() {
     accounts?.filter((account) => {
       if ((filter === 'enabled' && account.disabled) || (filter === 'disabled' && !account.disabled))
         return false
-      const search = [account.name, account.id, roleLabels[account.role], account.unit, account.memberId]
+      const search = [
+        account.name,
+        account.id,
+        roleLabels[account.role],
+        account.unit,
+        account.memberId,
+        linkedId(account.memberId),
+      ]
         .join(' ')
         .toLowerCase()
       return search.includes(query.trim().toLowerCase())
@@ -170,7 +178,7 @@ function Accounts() {
                     <div className="gather-account-role">
                       {roleLabels[account.role]}
                       {(account.unit || account.memberId) && (
-                        <small>{account.unit || account.memberId}</small>
+                        <small>{account.unit || linkedId(account.memberId)}</small>
                       )}
                     </div>
                     <span

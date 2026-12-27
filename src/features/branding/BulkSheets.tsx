@@ -1,8 +1,15 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { useLayoutEffect, useRef } from 'react'
 import type { Branding } from '../../../shared/types'
+import { membershipId } from '../../lib/analytics'
 
-export type PrintableCard = { id: string; name: string; token: string; photo?: string }
+export type PrintableCard = {
+  id: string
+  publicId?: string
+  name: string
+  token: string
+  photo?: string
+}
 
 // Keep whole names and multi-word church titles wherever possible. Very long
 // lines are fitted to the card's field without touching the QR quiet zone.
@@ -54,13 +61,14 @@ function Caption({
 }
 
 function Card({ card, church, brand }: { card: PrintableCard; church: string; brand?: Branding }) {
+  const publicId = membershipId(card)
   const color = brand?.accent ?? '#116953'
   const photo = brand?.cardPhoto && card.photo
   return (
     <svg
       viewBox="0 0 860 540"
       className="bulk-card"
-      aria-label={'Membership card for ' + card.id}
+      aria-label={'Membership card for ' + publicId}
       role="img"
     >
       <rect width="860" height="540" fill="white" stroke="#bac6c2" strokeWidth="3" />
@@ -84,7 +92,7 @@ function Card({ card, church, brand }: { card: PrintableCard; church: string; br
       <g fill="#192b27">
         <Caption text={card.name} x={37} y={photo ? 333 : 257} width={448} size={41} />
         <text x="37" y={photo ? 430 : 368} fontWeight="560" fontSize={33} fill={color}>
-          {card.id}
+          {publicId}
         </text>
       </g>
       <QRCodeSVG

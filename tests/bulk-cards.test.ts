@@ -61,6 +61,8 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
   await linked('password', { currentPassword: password, password: randomUUID() })
   await linked('cards/batch', { ids: [ada] }, 403)
   const token = (await linked('members/' + ada + '/card')).json().token
+  const { publicId } = (await linked('bootstrap')).json<Bootstrap>().members[0]
+  assert.match(publicId!, /^COC-[2-9]{4}-[A-HJ-NP-Z]{2}$/)
   for (const invalid of [[], [ada, ada], Array.from({ length: 21 }, (_, i) => 'CH-' + i)]) {
     await owner('cards/batch', { ids: invalid }, 400)
   }
@@ -70,7 +72,7 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
   await owner('members/' + ada + '/photo', { revision: null, pixels }, 200, 'PATCH')
   const first = (await owner('cards/batch', batch)).json()
   assert.equal(first.cards[0].id, tunde)
-  assert.deepEqual(first.cards[1], { id: ada, name: 'Ada Example', token })
+  assert.deepEqual(first.cards[1], { id: ada, publicId, name: 'Ada Example', token })
   const { revision } = (
     await owner(
       'branding',
@@ -91,7 +93,9 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
   assert(audit.every((entry) => entry.detail === ids.join(', ')))
   const replacement = (await owner('members/' + ada + '/reissue', {})).json().token
   assert.notEqual(replacement, token)
-  assert.equal((await owner('cards/batch', batch)).json().cards[1].token, replacement)
+  const reissued = (await owner('cards/batch', batch)).json().cards[1]
+  assert.equal(reissued.token, replacement)
+  assert.equal(reissued.publicId, publicId)
   await owner('members/' + tunde + '/departure', {
     kind: 'Exited',
     date: '2024-03-01',

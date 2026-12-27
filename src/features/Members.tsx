@@ -38,7 +38,7 @@ import {
   useChurch,
 } from '../components/common'
 import { api, message } from '../lib/api'
-import { displayDate, download, fullName, memberMatches } from '../lib/analytics'
+import { displayDate, download, fullName, memberMatches, membershipId } from '../lib/analytics'
 
 export function Directory({ visitors }: { visitors: boolean }) {
   const { data, admin, open, stats } = useChurch()
@@ -230,7 +230,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
         <span>
           <h2>{[m.firstName, m.middleName, m.surname].filter(Boolean).join(' ')}</h2>
           <small>
-            {m.id} · {m.status}
+            {membershipId(m)} · {m.status}
           </small>
         </span>
       </div>
@@ -313,8 +313,9 @@ export function MemberProfile({ member: m }: { member: Member }) {
             size="sm"
             variant="ghost"
             onClick={() => {
-              const { qrHash, ...profile } = m
-              download(m.id + '.json', JSON.stringify(profile, null, 2), 'application/json')
+              const { qrHash, publicId, ...profile } = m
+              const id = membershipId(m)
+              download(id + '.json', JSON.stringify({ ...profile, id }, null, 2), 'application/json')
             }}
           >
             <Download />
@@ -328,6 +329,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
 export function CardDialog({ member }: { member: Member }) {
   const { close, admin, station, church, notify, data } = useChurch()
   const branding = data.branding
+  const publicId = membershipId(member)
   const photo = usePortrait(member.id, !!branding?.cardPhoto)
   const [token, setToken] = useState(''),
     [error, setError] = useState(''),
@@ -364,7 +366,7 @@ export function CardDialog({ member }: { member: Member }) {
     try {
       await saveCard(
         ref.current,
-        { id: member.id, name: fullName(member), church, photo: photo.src },
+        { id: publicId, name: fullName(member), church, photo: photo.src },
         branding,
       )
     } catch {
@@ -390,7 +392,7 @@ export function CardDialog({ member }: { member: Member }) {
             {photo.src && <img src={photo.src} alt="Member portrait" />}
             <div>
               <h2>{fullName(member)}</h2>
-              <p>{member.id}</p>
+              <p>{publicId}</p>
             </div>
           </div>
           {branding?.cardNote && <div className="card-note">{branding.cardNote}</div>}
@@ -414,7 +416,7 @@ export function CardDialog({ member }: { member: Member }) {
             onClick={() =>
               ref.current &&
               download(
-                member.id + '-qr.svg',
+                publicId + '-qr.svg',
                 new XMLSerializer().serializeToString(ref.current),
                 'image/svg+xml',
               )
@@ -472,7 +474,7 @@ export function MergeDialog({ member }: { member: Member }) {
         <p>
           Keep{' '}
           <b>
-            {fullName(member)} · {member.id}
+            {fullName(member)} · {membershipId(member)}
           </b>{' '}
           and its profile details. Attendance and follow-ups will move here. The duplicate profile and
           its card will be retired. Its photo will be removed.
@@ -485,7 +487,7 @@ export function MergeDialog({ member }: { member: Member }) {
               .filter((m) => m.id !== member.id)
               .map((m) => (
                 <option key={m.id} value={m.id}>
-                  {fullName(m)} · {m.id}
+                  {fullName(m)} · {membershipId(m)}
                 </option>
               ))}
           </select>

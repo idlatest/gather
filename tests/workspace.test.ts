@@ -81,6 +81,12 @@ test('admin workspace loads real reports, issues cards, assigns care and reconci
   await user.click(button('View profile'))
   const profile = await screen.findByRole('dialog', { name: 'Member profile' })
   assert.ok(within(profile).getByText('Emmanuel Sunday'))
+  const roster = (await app.inject({ url: '/api/bootstrap', cookies })).json<Bootstrap>()
+  const person = roster.members.find((m) => m.id === 'CH-000001')
+  assert.ok(person?.publicId)
+  assert.match(person.publicId, /^COC-[2-9]{4}-[A-HJ-NP-Z]{2}$/)
+  assert.ok(profile.textContent?.includes(person.publicId))
+  assert.ok(!profile.textContent?.includes(person.id))
   await user.click(button('Membership card'))
   const card = await screen.findByRole('dialog', { name: 'Membership card' })
   await waitFor(() => assert.ok(card.querySelector('.membership-card svg path')))
@@ -91,11 +97,9 @@ test('admin workspace loads real reports, issues cards, assigns care and reconci
   const decoded = jsQR(new Uint8ClampedArray(graphic.pixels), graphic.width, graphic.height)
   assert.ok(decoded)
   assert.match(decoded.data, /^[\w-]{43}$/)
-  const roster = (await app.inject({ url: '/api/bootstrap', cookies })).json<Bootstrap>()
-  assert.equal(
-    createHash('sha256').update(decoded.data).digest('hex'),
-    roster.members.find((m) => m.id === 'CH-000001')?.qrHash,
-  )
+  assert.equal(card.querySelector('.card-owner p')?.textContent, person.publicId)
+  assert.ok(!card.textContent?.includes(person.id))
+  assert.equal(createHash('sha256').update(decoded.data).digest('hex'), person.qrHash)
   assert.equal((button('Print card') as HTMLButtonElement).disabled, false)
   await user.click(button('Close'))
 
@@ -111,13 +115,18 @@ test('admin workspace loads real reports, issues cards, assigns care and reconci
   network(false)
   await screen.findByText('Attendance officer')
   await user.click(button('Manual check-in'))
-  await user.type(screen.getByPlaceholderText(/Enter a name or member ID/), 'CH-000001')
+  await user.type(
+    screen.getByPlaceholderText(/Enter a name or member ID/),
+    person.publicId.toLowerCase().replaceAll('-', ''),
+  )
+  assert.ok(window.document.querySelector('.match-list')?.textContent?.includes(person.publicId))
   await user.click(button('Check in'))
   await screen.findByText(/Saved on this device/)
   assert.ok(screen.getByText('Pending'))
   cleanup()
   render(createElement(ChurchApp))
   await screen.findByText('Pending')
+  assert.ok(screen.getByText(person.publicId))
   network(true)
   await screen.findByText('Church administrator')
   await screen.findByText('All synced')

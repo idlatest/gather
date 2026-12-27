@@ -159,7 +159,7 @@ function AssignmentList({ group, items, day }: { group: string; items: Task[]; d
     const m = stats.memberById.get(t.memberId)
     return (
       !search ||
-      [m && fullName(m), t.memberId, t.reason, officers.get(t.officer)].some((v) =>
+      [m && fullName(m), m?.publicId, t.memberId, t.reason, officers.get(t.officer)].some((v) =>
         v?.toLowerCase().includes(search),
       )
     )

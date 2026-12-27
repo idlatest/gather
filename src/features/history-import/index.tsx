@@ -21,15 +21,17 @@ function report(rows: HistoryRow[]) {
     'attendance-reconciliation-' + today() + '.csv',
     csv([
       ['sourceRow', 'memberId', 'eventId', 'attendanceId', 'status', 'timeSource', 'notes'],
-      ...rows.map(({ row, item, attendanceId, status, warning, detail, selected, timeSource }) => [
-        row,
-        item?.memberId ?? '',
-        item?.eventId ?? '',
-        attendanceId ?? '',
-        status === 'Ready' && !selected ? 'Not selected' : status,
-        timeSource ?? '',
-        detail || (warning ? 'Check registration date or status.' : ''),
-      ]),
+      ...rows.map(
+        ({ row, item, displayId, attendanceId, status, warning, detail, selected, timeSource }) => [
+          row,
+          displayId ?? '',
+          item?.eventId ?? '',
+          attendanceId ?? '',
+          status === 'Ready' && !selected ? 'Not selected' : status,
+          timeSource ?? '',
+          detail || (warning ? 'Check registration date or status.' : ''),
+        ],
+      ),
     ]),
   )
 }
@@ -110,8 +112,9 @@ export function HistoryImportDialog({ onClose }: { onClose: () => void }) {
               time.
             </p>
             <p className="reg-info">
-              Use YYYY-MM-DD and HH:mm in Lagos time. For older IDs, replace memberId with legacyId and
-              attach the member reconciliation CSV.
+              Use YYYY-MM-DD and HH:mm in Lagos time. Use the card number or previous Gather ID in
+              memberId. For external IDs, replace memberId with legacyId and attach the member
+              reconciliation CSV.
             </p>
             <a
               href={'data:text/csv;charset=utf-8,' + encodeURIComponent(template)}
@@ -163,7 +166,7 @@ export function HistoryImportDialog({ onClose }: { onClose: () => void }) {
                   Download results
                 </button>
               </div>
-              {rows.map(({ row, status, item, label, detail, warning, selected }) => (
+              {rows.map(({ row, status, item, label, displayId, detail, warning, selected }) => (
                 <label key={row}>
                   <input
                     type="checkbox"
@@ -179,7 +182,7 @@ export function HistoryImportDialog({ onClose }: { onClose: () => void }) {
                     {item && (
                       <>
                         {' '}
-                        · {label} · {item.memberId}
+                        · {label} · {displayId}
                         <small>
                           {item.service} · {item.date} · {item.time}
                         </small>

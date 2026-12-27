@@ -2,7 +2,7 @@ import { Portrait } from '../features/branding/Portrait'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search, X, FileDown, ArrowRight } from 'lucide-react'
 import type { Bootstrap, Member, Task, TaskKind, Service, CheckIn } from '../../shared/types'
-import { displayDate, displayTime, fullName, type Summary } from '../lib/analytics'
+import { displayDate, displayTime, fullName, membershipId, type Summary } from '../lib/analytics'
 import type { Station } from '../lib/use-station'
 import { Button } from './ui/button'
 export { Button }
@@ -81,7 +81,7 @@ export function Person({ member, subtitle }: { member: Member; subtitle?: string
       </Portrait>
       <span>
         <strong>{fullName(member)}</strong>
-        <small>{subtitle ?? member.id}</small>
+        <small>{subtitle ?? membershipId(member)}</small>
       </span>
     </button>
   )

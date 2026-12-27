@@ -8,11 +8,12 @@ Open **Services → Import attendance → Download template**. Save as comma-sep
 
 ```csv
 memberId,date,time,service,present,checkIn
-CH-000001,2024-04-07,09:00,Sunday Worship,yes,08:58
-CH-000002,2024-04-07,09:00,Sunday Worship,yes,
+COC-4827-KM,2024-04-07,09:00,Sunday Worship,yes,08:58
+COC-9362-RT,2024-04-07,09:00,Sunday Worship,yes,
 ```
 
-- Use exact Gather IDs. For spreadsheet IDs, replace `memberId` with `legacyId` and attach the member reconciliation CSV under **Member ID mapping CSV**. Preserve case and leading zeros. Only successful mappings count. A verified two-column `legacyId,memberId` file also works. Limit mappings to 5,000 rows.
+- Use the full card number in `memberId`. Previous Gather IDs such as `CH-000001` also work. Both identify the same person for duplicate checks.
+- For spreadsheet IDs, replace `memberId` with `legacyId` and attach the member reconciliation CSV under **Member ID mapping CSV**. Preserve case and leading zeros. Only successful mappings count. A verified two-column `legacyId,memberId` file also works. Limit mappings to 5,000 rows.
 - Match the service name, date and start time exactly, or replace all three columns with `eventId`. Times use 24-hour Lagos time. Keep separate services on separate rows.
 - Set `present` to `yes`, `true`, `1` or `present`. Omit unknown or absent visits. Leave `checkIn` blank if arrival time is unknown. Gather marks the service start as **Scheduled time**.
 

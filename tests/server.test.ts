@@ -138,7 +138,7 @@ test('shared phones or names need a reviewed exception and never bypass the uniq
     )
   }
   const self = await login('member')
-  const { id, qrHash, ...profile } = (await self.snapshot()).members[0]!
+  const { id, publicId, qrHash, ...profile } = (await self.snapshot()).members[0]!
   await self.patch(
     'members/' + id,
     { ...profile, phone: registration.phone, duplicateOverrideReason, reason: 'Phone change' },
@@ -151,6 +151,7 @@ test('consent, normalization, member edits and self-service authorization', asyn
   await admin.post('members', { ...registration, consent: false }, 400)
   await admin.post('members', { ...registration, signature: undefined }, 400)
   await admin.post('members', { ...registration, id: 'CH-000001' }, 400)
+  await admin.post('members', { ...registration, publicId: 'COC-4827-KM' }, 400)
   const member = (await admin.post('members', registration)) as Member
   assert.match(member.id, /^CH-\d{6}$/)
   await admin.post('members', { ...registration, firstName: 'Someone', phone: '+2348039876543' }, 409)
@@ -172,11 +173,13 @@ test('consent, normalization, member edits and self-service authorization', asyn
   assert.ok(own.attendance.every((a) => a.memberId === own.user.memberId))
   assert.equal(own.tasks.length + own.audit.length, 0)
   await self.get('members/' + member.id + '/card', 403)
-  const { id, qrHash, ...profile } = own.members[0]!
+  const { id, publicId, qrHash, ...profile } = own.members[0]!
   await self.get('members/' + id + '/card')
   await self.patch('members/' + id, { ...profile, status: 'On Leave', reason: 'testing' }, 403)
   await self.patch('members/' + id, { ...profile, phone: '08000009999', reason: 'Number changed' })
-  assert.equal((await self.snapshot()).members[0]?.phone, '08000009999')
+  const updated = (await self.snapshot()).members[0]
+  assert.equal(updated.phone, '08000009999')
+  assert.equal(updated.publicId, publicId)
 })
 
 test('concurrent stations resolve duplicates, permit a second service and preserve corrections on retry', async (t) => {
@@ -330,6 +333,7 @@ test('department, pastoral and care access is scoped on the server', async (t) =
   assert.equal(scoped.tasks.length + scoped.officers.length + scoped.audit.length, 0)
   const exposedFields = new Set([
     'id',
+    'publicId',
     'firstName',
     'surname',
     'registrationDate',

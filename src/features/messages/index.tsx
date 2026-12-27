@@ -11,7 +11,7 @@ import {
   type MessageStatus,
 } from '../../../shared/messages'
 import { Button, PageTitle, useChurch } from '../../components/common'
-import { displayDate, fullName, today } from '../../lib/analytics'
+import { displayDate, fullName, membershipId, today } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
 
 function initialDraft(): MessageDraft {
@@ -60,7 +60,7 @@ function Audience({ preview }: { preview: MessagePreview }) {
               return (
                 <li key={id} className="msg-row">
                   <span>
-                    {person && fullName(person)} · {id}
+                    {person && fullName(person)} · {person ? membershipId(person) : id}
                   </span>
                   <span>{channel}</span>
                 </li>

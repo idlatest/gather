@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { KeyRound, UserRoundCheck, UserRoundX } from 'lucide-react'
 import type { Account, Member, Role } from '../../../shared/types'
 import { Button, Dialog, SearchBox, useChurch } from '../../components/common'
-import { fullName, memberMatches } from '../../lib/analytics'
+import { fullName, memberMatches, membershipId } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
 import { confirmedPassword, NewPassword } from './PasswordField'
 import { access, roleLabels, usernameHint, validUsername } from './roles'
@@ -36,7 +36,7 @@ function MemberPicker({
         <div className="gather-member-choice">
           <span>
             {fullName(person)}
-            <small>{person.id}</small>
+            <small>{membershipId(person)}</small>
           </span>
           <Button type="button" variant="outline" size="sm" onClick={() => select('')}>
             Change member
@@ -52,7 +52,7 @@ function MemberPicker({
           <div className="gather-picker">
             {results.map((m) => (
               <button key={m.id} type="button" onClick={() => select(m.id)}>
-                {fullName(m)} <small>{m.id}</small>
+                {fullName(m)} <small>{membershipId(m)}</small>
               </button>
             ))}
             {!results.length && (

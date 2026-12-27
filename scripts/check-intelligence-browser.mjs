@@ -49,7 +49,7 @@ export async function checkIntelligence(page) {
   assert.match(text, /Riverside/)
   assert.doesNotMatch(
     text,
-    /CH-\d+|@example|Emmanuel Sunday|Welcome meeting held|Unable to reach|NaN|undefined/,
+    /CH-\d+|COC-[2-9]{4}-[A-HJ-NP-Z]{2}|@example|Emmanuel Sunday|Welcome meeting held|Unable to reach|NaN|undefined/,
   )
   await button(panel, 'Ask about trends').click()
   const view = dialog(page)
@@ -77,7 +77,10 @@ export async function checkIntelligence(page) {
     const body = await readFile(await summary.path(), 'utf8')
     assert.match(body, /Church-wide/)
     assert.match(body, /Planning range/)
-    assert.doesNotMatch(body, /CH-\d+|PrivateTestPerson|Welcome meeting held|@example|Emmanuel Sunday/)
+    assert.doesNotMatch(
+      body,
+      /CH-\d+|COC-[2-9]{4}-[A-HJ-NP-Z]{2}|PrivateTestPerson|Welcome meeting held|@example|Emmanuel Sunday/,
+    )
     assert.doesNotMatch(requests.join(' '), /PrivateTestPerson|14(%20|\+| )days|next(%20|\+| )Sunday/i)
   } finally {
     page.off('request', track)

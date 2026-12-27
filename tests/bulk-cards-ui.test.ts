@@ -44,6 +44,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   })
   const members = Array.from({ length: 24 }, (_, n): Member => ({
     id: 'CH-' + String(n + 1).padStart(6, '0'),
+    publicId: 'COC-4827-K' + 'ABCDEFGHJKLMNPQRSTUVWXYZ'[n],
     firstName: 'Member',
     surname: 'Example',
     registrationType: n === 21 ? 'First-Time Visitor' : 'Existing Member',
@@ -90,7 +91,12 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     requests.push(ids)
     if (requests.length === 2) return Response.json({ error: 'Server offline' }, { status: 503 })
     return Response.json({
-      cards: ids.map((id: string) => ({ id, name: 'Member Example', token: 'opaque-' + id })),
+      cards: ids.map((id: string) => ({
+        id,
+        publicId: members.find((m) => m.id === id)!.publicId,
+        name: 'Member Example',
+        token: 'opaque-' + id,
+      })),
       brandingRevision: 'one',
     })
   })
@@ -104,6 +110,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
   assert.ok(screen.getByText('1 match'))
   assert.equal((screen.getByLabelText('Card department') as HTMLSelectElement).value, 'Choir')
+  assert.ok(screen.getByText('COC-4827-KA'))
   fireEvent.change(screen.getByLabelText('Card committee'), { target: { value: 'Welfare' } })
   assert.ok(screen.getByText('1 match'))
   click('Select matches')
@@ -126,6 +133,10 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     [10, 10, 1],
   )
   const card = sheets[0]!.querySelector('.bulk-card')!
+  assert.equal(requests[0]?.[0], 'CH-000001')
+  assert.equal(card.getAttribute('aria-label'), 'Membership card for COC-4827-KA')
+  assert.match(card.textContent ?? '', /COC-4827-KA/)
+  assert.doesNotMatch(card.textContent ?? '', /CH-/)
   const xml = new window.XMLSerializer().serializeToString(card)
   const image = new Resvg(xml).render()
   const decoded = jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)

@@ -3,6 +3,7 @@ import { ArrowRight, Check, Plus, X } from 'lucide-react'
 import type { Member, MemberInput, OrgUnit, OrgKind, OrgSettings } from '../../../shared/types'
 import { extraKeys, isEnabled, maxAssignments, unitNames } from '../../../shared/organization'
 import { duplicateReason, memberNameKey } from '../../../shared/dedup'
+import { membershipId } from '../../lib/analytics'
 import {
   channels,
   cleanInput,
@@ -234,7 +235,7 @@ export function RegistrationDialog({
     const issues = validate(data, !!initial)
     if (!match?.exact) delete data.duplicateOverrideReason
     if (match?.hardBlock || (match && reviewed !== match.key))
-      issues.firstName = `The ${match.hits[0].reason} matches another record. Check ${match.hits[0].person.id} before continuing.`
+      issues.firstName = `The ${match.hits[0].reason} matches another record. Check ${membershipId(match.hits[0].person)} before continuing.`
     else if (match?.exact && (data.duplicateOverrideReason?.length ?? 0) < 8)
       issues.duplicateOverrideReason = 'Explain the exception in at least 8 characters.'
     const visible = Object.entries(issues).filter(([key]) => final || stepOf(key) <= step)
@@ -396,7 +397,7 @@ export function RegistrationDialog({
       }
       description={
         initial
-          ? `${initial.firstName} ${initial.surname} · ${initial.id}`
+          ? `${initial.firstName} ${initial.surname} · ${membershipId(initial)}`
           : short
             ? 'Record a visit with just the essentials.'
             : 'Complete the required fields marked with an asterisk.'
@@ -460,7 +461,7 @@ export function RegistrationDialog({
                     {match.hits.map(({ person, reason }) => (
                       <p key={person.id}>
                         <strong>
-                          {person.firstName} {person.surname} ({person.id})
+                          {person.firstName} {person.surname} ({membershipId(person)})
                         </strong>{' '}
                         · {reason}
                       </p>

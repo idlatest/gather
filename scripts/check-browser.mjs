@@ -41,7 +41,11 @@ try {
   await context.setOffline(true)
   await page.getByText(/Offline check-in ·/).waitFor()
   await page.getByRole('button', { name: 'Manual check-in' }).click()
-  await page.getByPlaceholder('Enter a name or member ID…').fill('CH-000001')
+  const search = page.getByPlaceholder('Enter a name or member ID…')
+  await search.fill('CH-000001')
+  const number = (await page.locator('.match-list small').first().innerText()).split(' · ')[0]
+  assert.match(number, /^COC-[2-9]{4}-[A-HJ-NP-Z]{2}$/)
+  await search.fill(number.toLowerCase())
   await page.getByRole('button', { name: 'Check in', exact: true }).click()
   await page.getByText('Pending', { exact: true }).waitFor()
   await page.reload()
@@ -103,7 +107,7 @@ try {
   await page.getByLabel('Message text').fill('Welcome to the training service.')
   await button('Preview audience').click()
   await page.getByText('Review recipients').click()
-  await page.getByText('Ada Example · ' + imported.id, { exact: true }).waitFor()
+  await page.getByText('Ada Example · ' + imported.publicId, { exact: true }).waitFor()
   assert.equal(await button('Schedule live message').count(), 0)
   await page.setViewportSize({ width: 340, height: 780 })
   assert(

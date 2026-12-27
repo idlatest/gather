@@ -7,6 +7,7 @@ import { cleanInput, initialValues, similarName, validate } from '../src/feature
 
 const member: Member = {
   id: 'CH-000001',
+  publicId: 'COC-4827-KM',
   firstName: 'Adé',
   surname: 'Ayo-Olu',
   qrHash: 'hidden',
@@ -22,7 +23,7 @@ const member: Member = {
 
 test('registration sends no server identifiers or empty fields and requires an edit reason', () => {
   const input = initialValues(member)
-  assert.ok(!('id' in input) && !('qrHash' in input))
+  assert.ok(!('id' in input) && !('publicId' in input) && !('qrHash' in input))
   assert.deepEqual(validate(input), {})
   assert.ok(validate(input, true).reason)
   const clean = cleanInput({
@@ -117,7 +118,8 @@ test('CSV detects duplicates against the directory and in a batch and handles vi
     [member],
   ).rows
   assert.match(entries[1].errors.join(' '), /row 2/)
-  assert.match(entries[2].errors.join(' '), /CH-000001/)
+  assert.match(entries[2].errors.join(' '), /COC-4827-KM/)
+  assert.doesNotMatch(entries[2].errors.join(' '), /CH-000001/)
   assert.equal(entries[3].data.status, 'Visitor')
   assert.match(entries[3].warnings.join(' '), /Missing phone/)
   assert.match(entries[4].warnings.join(' '), /Similar name/)
@@ -234,7 +236,7 @@ test('registration and CSV dialogs', async (t) => {
       await user.click(input(/guardian confirms/))
       await user.click(button('Register visitor'))
       assert.equal(records.length, 0)
-      assert.ok(screen.getByText(/The name matches another record/))
+      assert.ok(screen.getByText(/The name matches another record. Check COC-4827-KM/))
       await user.clear(input(/Surname/))
       await user.type(input(/Surname/), 'Sunday')
       await user.click(button('Register visitor'))
@@ -315,6 +317,7 @@ test('registration and CSV dialogs', async (t) => {
         },
       }),
     )
+    assert.ok(screen.getByText(/COC-4827-KM/))
     assert.ok(input(/Membership status/).disabled)
     await user.type(input(/City or town/), 'Aba')
     await user.click(button('Continue'))
