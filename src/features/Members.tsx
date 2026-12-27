@@ -206,11 +206,14 @@ export function MemberProfile({ member: m }: { member: Member }) {
     ['Phone', m.phone],
     ['Email', m.email],
     ['Joined', displayDate(m.registrationDate, true)],
+    ['Registration type', m.registrationType],
     ...memberUnits
       .filter((kind) => isEnabled(data.orgSettings, kind))
       .map((kind) => [unitLabel(kind), unitNames(m, kind).join(', ')]),
     ['Birthday', m.dob && displayDate(m.dob, true)],
     ['Anniversary', m.anniversary && displayDate(m.anniversary, true)],
+    ['State of origin', m.stateOfOrigin],
+    ['Local government area (LGA)', m.lga],
     ['Baptism year', m.baptismYear],
     ['Household', m.household],
     ['Relationship', m.relationship],

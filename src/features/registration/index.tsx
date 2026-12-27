@@ -195,11 +195,11 @@ export function RegistrationDialog({
       const next = { ...current, [key]: item }
       if (identityChanged) delete next.duplicateOverrideReason
       if (key === 'registrationType') {
-        next.status = String(item).endsWith('Visitor')
-          ? 'Visitor'
-          : item === 'New Member'
-            ? 'New Member'
-            : 'Active Member'
+        if (String(item).endsWith('Visitor')) next.status = 'Visitor'
+        else if (['Visitor', 'New Member', 'Active Member'].includes(current.status)) {
+          // A change of registration type must not reinstate a former member or cancel leave.
+          next.status = item === 'New Member' ? 'New Member' : 'Active Member'
+        }
         if ((current.status === 'Visitor') !== (next.status === 'Visitor')) {
           // A visitor's earlier declaration only covers visits. Do not reuse it
           // when that person signs up for membership.
@@ -451,6 +451,9 @@ export function RegistrationDialog({
                     {field('dob', 'Date of birth', { type: 'date' })}
                     {field('maritalStatus', 'Marital status', { options: maritalStatuses })}
                     {field('anniversary', 'Wedding anniversary', { type: 'date' })}
+                    <h3 className="reg-wide">Place of origin</h3>
+                    {field('stateOfOrigin', 'State of origin')}
+                    {field('lga', 'Local government area (LGA)')}
                     <h3 className="reg-wide">Contact information</h3>
                   </>
                 )}

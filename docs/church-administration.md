@@ -35,6 +35,12 @@ Open **Membership history** in the unit to search for a name, ID, position or ac
 
 Choose a reporting period to see participation and repeat visits. Each eligible member counts once per group. Someone in two committees appears in both, so use church totals for a unique headcount. Repeat visits require different dates. CSV exports follow the selected group or directory filter. Keep exports in restricted storage.
 
+## Register a distant member
+
+Open **Members → Add member** or **Edit profile** and select **Distant Member** under **Registration type**. Check **Membership status** separately. New distant registrations default to **Active Member**. Attendance reports and follow-up suggestions still use the usual participation rules.
+
+Under **Place of origin**, enter the member’s **State of origin** and **Local government area (LGA)** if provided. Record their current address under **Residential address**. Both origin fields are optional.
+
 ## Update a member
 
 - **Add photo** accepts JPEG, PNG or WebP. Check permission and the square preview before saving. The system stores a 192 × 192 image. Only administrators and the linked member can view or replace the portrait.

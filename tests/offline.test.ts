@@ -50,6 +50,9 @@ function sample(id: string): Bootstrap {
 test('station stores only the check-in roster, with encrypted QR proofs and a nonextractable key', async () => {
   const data = sample('redaction')
   data.members[0].publicId = 'COC-4827-KM'
+  data.members[0].registrationType = 'Distant Member'
+  data.members[0].stateOfOrigin = 'Ogun'
+  data.members[0].lga = 'Abeokuta South'
   data.contactEligibility = { [member.memberId]: true }
   data.tasks.push({
     id: 'care-case',
@@ -66,6 +69,8 @@ test('station stores only the check-in roster, with encrypted QR proofs and a no
   assert.equal(local?.user.role, 'attendance')
   assert.equal(local?.members[0]?.firstName, 'Ada')
   assert.equal(local?.members[0]?.publicId, 'COC-4827-KM')
+  assert.equal(local?.members[0]?.registrationType, 'Distant Member')
+  assert.ok(!local?.members[0]?.stateOfOrigin && !local?.members[0]?.lga)
   assert.ok(!local?.members[0]?.phone && !local?.members[0]?.dob && !local?.members[0]?.emergencyName)
   assert.deepEqual(local?.audit, [])
   assert.deepEqual(local?.tasks, [])

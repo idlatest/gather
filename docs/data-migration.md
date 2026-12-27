@@ -20,6 +20,7 @@ Open **Members → Import CSV** while connected and signed in as an administrato
 | Profile               | `middleName`, `registrationType`, `status`, `gender`, `dob`, `anniversary`, `maritalStatus`, `baptismYear` |
 | Contact               | `phone`, `altPhone`, `whatsapp`, `email`, `preferredChannel`, `contactConsent`                             |
 | Address               | `street`, `city`, `state`, `country`                                                                       |
+| Origin (optional)     | `stateOfOrigin`, `lga` (local government area of origin)                                                   |
 | Church and household  | `branch`, `department`, `fellowship`, `committee`, `zone`, `household`, `relationship`                     |
 | Volunteering          | `occupation`, `skills`                                                                                     |
 | Emergency contact     | `emergencyName`, `emergencyPhone`, `emergencyRelationship`                                                 |
@@ -36,6 +37,8 @@ legacyId,firstName,surname,registrationDate,registrationType,status,phone,consen
 ```
 
 - Default registration is `Existing Member` with status `Active Member`. Use `New Member` for a recent joiner. Other member statuses include `On Leave`, `Student`, `Transferred` and `Exited`.
+- Enter `Distant Member` in `registrationType`. If you leave `status` blank, Gather assigns `Active Member`.
+- Use `state` for the current address. Gather maps **State of Origin** to `stateOfOrigin` and **Local Government Area** or **LGA** to `lga`. Leave unknown values blank.
 - Use an optional wedding `anniversary` in YYYY-MM-DD format. Review unit names first. Exact names link to existing units, and new names create new groups. Use unique household labels and check branch-specific assignments.
 - For multiple committees, departments or fellowships, separate names with a vertical bar in the same CSV cell, for example `Finance | Welfare`. List each group once, up to 50 per category. Enter only one branch, residential zone and household. Leave hidden categories blank.
 - Use `Transferred Member` with `Active Member` for an incoming transfer. For someone leaving, edit their existing profile to `Transferred` and record the reason. Transferred profiles cannot obtain a card.

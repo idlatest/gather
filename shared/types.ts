@@ -71,6 +71,13 @@ export type Milestone = {
   by: string
   recordedAt: string
 }
+export const memberTypes = [
+  'New Member',
+  'Existing Member',
+  'Transferred Member',
+  'Distant Member',
+] as const
+export const visitorTypes = ['First-Time Visitor', 'Returning Visitor'] as const
 export type Member = {
   id: string
   // Issued by Gather. Older offline snapshots may only contain the internal id.
@@ -80,14 +87,15 @@ export type Member = {
   surname: string
   middleName?: string
   registrationDate: string
-  registrationType:
-    'New Member' | 'Existing Member' | 'First-Time Visitor' | 'Returning Visitor' | 'Transferred Member'
+  registrationType: (typeof memberTypes)[number] | (typeof visitorTypes)[number]
   status: 'New Member' | 'Active Member' | 'On Leave' | 'Transferred' | 'Exited' | 'Student' | 'Visitor'
   gender?: 'Male' | 'Female'
   dob?: string
   branch?: string
   anniversary?: string
   maritalStatus?: string
+  stateOfOrigin?: string
+  lga?: string
   phone?: string
   altPhone?: string
   whatsapp?: string

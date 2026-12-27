@@ -9,6 +9,7 @@ import {
   readSheet,
   reconciliationCSV,
   suggestedMapping,
+  template,
   type Mapping,
 } from '../src/features/registration/csv'
 
@@ -41,6 +42,44 @@ test('common headings preserve original row numbers while keeping old IDs outsid
   for (const key of ['legacyId', 'id', 'role', 'qrHash', 'publicId']) assert.ok(!(key in rows[0].data))
   assert.equal(rows[1].data.contactConsent, true)
   assert.match(rows[1].errors.join(' '), /duplicate of row 3/)
+})
+
+test('CSV keeps origin separate from residence and accepts Distant Member as a registration type', () => {
+  const headers = template.trim().split(',')
+  for (const column of ['state', 'stateOfOrigin', 'lga']) assert.ok(headers.includes(column))
+  const { rows, ignored } = previewCSV(
+    [
+      'firstName,surname,registrationDate,consent,signature,signedDate,Registration Type,Status,State of Residence,State of Origin,Local Government Area',
+      'Ivy,Example,2024-01-01,yes,Ivy Example,2024-01-01,distant member,,Lagos,Enugu, Enugu   North ',
+      'Ada,Sample,2024-01-01,yes,Ada Sample,2024-01-01,,,Edo,,',
+      'John,Sample,2024-01-01,yes,,,,Visitor,,,',
+      'Peter,Example,2024-01-01,yes,,,Distant Member,Visitor,,,',
+    ].join('\n'),
+    [],
+  )
+  const [distant, existing, visitor, conflict] = rows
+  assert.deepEqual(ignored, [])
+  assert.deepEqual([...distant.errors, ...existing.errors, ...visitor.errors], [])
+  assert.equal(distant.data.registrationType, 'Distant Member')
+  assert.equal(distant.data.status, 'Active Member')
+  assert.equal(distant.data.state, 'Lagos')
+  assert.equal(distant.data.stateOfOrigin, 'Enugu')
+  assert.equal(distant.data.lga, 'Enugu North')
+  assert.equal(existing.data.registrationType, 'Existing Member')
+  assert.equal(existing.data.stateOfOrigin, undefined)
+  assert.equal(existing.data.lga, undefined)
+  assert.equal(visitor.data.registrationType, 'First-Time Visitor')
+  assert.match(conflict.errors.join(' '), /Visitor type and status disagree/)
+  assert.doesNotMatch(reconciliationCSV([{ ...distant, selected: true }]), /Lagos|Enugu/)
+})
+
+test('origin headers resolve consistently and duplicate LGA mappings require review', () => {
+  const sheet = readSheet(
+    'State,State of Origin,L.G.A.,Local Government Area of Origin,Local Goverment Area\nLagos,Enugu,,,',
+  )
+  const fields = suggestedMapping(sheet)
+  assert.deepEqual(fields, ['state', 'stateOfOrigin', 'lga', 'lga', 'lga'])
+  assert.match(mappingError(fields)!, /only once.*Local government area of origin/)
 })
 
 test('mapping needs explicit declaration data, unique fields and approved registration keys', () => {

@@ -4,8 +4,7 @@ import { extraKeys, maxAssignments, unitNameKey } from '../../../shared/organiza
 export const multipleKinds = ['committee', 'department', 'fellowship'] as const
 export type MultipleKind = (typeof multipleKinds)[number]
 
-export const memberTypes = ['New Member', 'Existing Member', 'Transferred Member'] as const
-export const visitorTypes = ['First-Time Visitor', 'Returning Visitor'] as const
+export { memberTypes, visitorTypes } from '../../../shared/types'
 export const statuses = [
   'New Member',
   'Active Member',

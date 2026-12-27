@@ -232,6 +232,9 @@ test('registration and CSV dialogs', async (t) => {
         }),
       )
       await user.type(input(/First name/), 'Ade')
+      assert.equal(screen.queryByLabelText(/State of origin/), null)
+      assert.equal(screen.queryByLabelText(/Local government area/), null)
+      assert.equal(screen.queryByRole('option', { name: 'Distant Member' }), null)
       await user.type(input(/Surname/), 'Ayo Olu')
       await user.click(input(/guardian confirms/))
       await user.click(button('Register visitor'))
@@ -242,6 +245,58 @@ test('registration and CSV dialogs', async (t) => {
       await user.click(button('Register visitor'))
       assert.equal(records.length, 1)
       assert.ok(!screen.queryByLabelText(/Signature/))
+    },
+  )
+
+  await t.test('distant registration keeps origin separate from the residential address', async () => {
+    const records: MemberInput[] = []
+    render(
+      createElement(RegistrationDialog, {
+        members: [],
+        onClose,
+        onSave: async (data) => {
+          records.push(data)
+        },
+      }),
+    )
+    await user.selectOptions(input(/Registration type/), 'Distant Member')
+    assert.equal(input(/Membership status/).value, 'Active Member')
+    await user.type(input(/First name/), 'Ife')
+    await user.type(input(/Surname/), 'Adebayo')
+    await user.type(input(/State of origin/), ' Ogun ')
+    await user.type(input(/Local government area/), 'Abeokuta  South')
+    await user.type(input(/^State$/), 'Lagos')
+    await user.click(button('Continue'))
+    await user.click(button('Continue'))
+    await user.click(input(/guardian confirms/))
+    await user.type(input(/Signature/), 'Ife Adebayo')
+    await user.click(button('Add member'))
+    assert.equal(records.length, 1)
+    assert.equal(records[0].registrationType, 'Distant Member')
+    assert.equal(records[0].status, 'Active Member')
+    assert.equal(records[0].stateOfOrigin, 'Ogun')
+    assert.equal(records[0].lga, 'Abeokuta South')
+    assert.equal(records[0].state, 'Lagos')
+  })
+
+  await t.test(
+    'changing registration type preserves separately selected membership statuses',
+    async () => {
+      render(
+        createElement(RegistrationDialog, {
+          initial: { ...member, status: 'On Leave' },
+          members: [member],
+          onClose,
+          onSave: async () => {},
+        }),
+      )
+      for (const status of ['On Leave', 'Student', 'Transferred', 'Exited']) {
+        await user.selectOptions(input(/Membership status/), status)
+        await user.selectOptions(input(/Registration type/), 'Distant Member')
+        assert.equal(input(/Membership status/).value, status)
+        await user.selectOptions(input(/Registration type/), 'Existing Member')
+        assert.equal(input(/Membership status/).value, status)
+      }
     },
   )
 
@@ -306,11 +361,17 @@ test('registration and CSV dialogs', async (t) => {
 
   await t.test('self-service preserves assignments and records a change reason', async () => {
     const records: unknown[] = []
+    const distant: Member = {
+      ...member,
+      registrationType: 'Distant Member',
+      stateOfOrigin: 'Abia',
+      lga: 'Aba North',
+    }
     render(
       createElement(RegistrationDialog, {
-        initial: member,
+        initial: distant,
         selfService: true,
-        members: [member],
+        members: [distant],
         onClose,
         onSave: async (data) => {
           records.push(data)
@@ -319,6 +380,12 @@ test('registration and CSV dialogs', async (t) => {
     )
     assert.ok(screen.getByText(/COC-4827-KM/))
     assert.ok(input(/Membership status/).disabled)
+    assert.ok(input(/Registration type/).disabled)
+    assert.equal(input(/Registration type/).value, 'Distant Member')
+    assert.equal(input(/State of origin/).value, 'Abia')
+    assert.equal(input(/Local government area/).value, 'Aba North')
+    await user.clear(input(/Local government area/))
+    await user.type(input(/Local government area/), 'Aba South')
     await user.type(input(/City or town/), 'Aba')
     await user.click(button('Continue'))
     assert.ok(input(/Department/).disabled)
@@ -327,7 +394,9 @@ test('registration and CSV dialogs', async (t) => {
     assert.equal(records.length, 0)
     await user.type(input(/Reason for change/), 'Moved')
     await user.click(button('Save changes'))
-    assert.deepEqual(records, [{ ...initialValues(member), city: 'Aba', reason: 'Moved' }])
+    assert.deepEqual(records, [
+      { ...initialValues(distant), city: 'Aba', lga: 'Aba South', reason: 'Moved' },
+    ])
   })
 
   await t.test(

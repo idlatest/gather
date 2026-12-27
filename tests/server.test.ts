@@ -182,6 +182,41 @@ test('consent, normalization, member edits and self-service authorization', asyn
   assert.equal(updated.publicId, publicId)
 })
 
+test('distant members have working cards and private, editable origin details', async (t) => {
+  const { admin, login } = await fixture(t)
+  const distant = {
+    ...registration,
+    registrationType: 'Distant Member',
+    status: 'Active Member',
+    state: 'Lagos',
+    stateOfOrigin: 'Ogun',
+    lga: 'Abeokuta South',
+  }
+  await admin.post('members', { ...distant, status: 'Visitor' }, 400)
+  for (const key of ['stateOfOrigin', 'lga']) {
+    await admin.post('members', { ...distant, [key]: 'x'.repeat(121) }, 400)
+  }
+  const person = (await admin.post('members', distant)) as Member
+  const path = 'members/' + person.id
+  const token = (await admin.get(path + '/card')).token
+  const saved = (await admin.snapshot()).members.find((m) => m.id === person.id)!
+  assert.equal(saved.state, 'Lagos')
+  assert.equal(saved.stateOfOrigin, 'Ogun')
+  assert.equal(saved.lga, 'Abeokuta South')
+  assert.equal(saved.registrationType, 'Distant Member')
+  for (const role of ['attendance', 'pastor']) {
+    const session = await login(role)
+    const limited = (await session.snapshot()).members.find((m) => m.id === person.id)!
+    assert.equal(limited.registrationType, 'Distant Member')
+    assert.ok(!('lga' in limited) && !('stateOfOrigin' in limited))
+  }
+  const edited = await admin.patch(path, { ...distant, lga: 'Abeokuta North', reason: 'Correct area' })
+  assert.equal(edited.lga, 'Abeokuta North')
+  assert.equal(edited.stateOfOrigin, 'Ogun')
+  assert.equal(edited.publicId, person.publicId)
+  assert.equal((await admin.get(path + '/card')).token, token)
+})
+
 test('concurrent stations resolve duplicates, permit a second service and preserve corrections on retry', async (t) => {
   const { admin, login } = await fixture(t)
   const station = await login('attendance')

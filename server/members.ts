@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { membershipId } from '../shared/analytics'
 import { recordChanges, mergeMilestones } from './milestones'
 import { reconcileGroups } from './organization'
-import { departed, orgKinds } from '../shared/types'
+import { departed, memberTypes, orgKinds, visitorTypes } from '../shared/types'
 import { extraKeys, isMultiple, maxAssignments, unitNameKey } from '../shared/organization'
 import { z } from 'zod'
 import type { Member, User, Task, CheckIn } from '../shared/types'
@@ -36,13 +36,7 @@ const registration = z
     surname: name,
     middleName: short,
     registrationDate: date,
-    registrationType: z.enum([
-      'New Member',
-      'Existing Member',
-      'First-Time Visitor',
-      'Returning Visitor',
-      'Transferred Member',
-    ]),
+    registrationType: z.enum([...memberTypes, ...visitorTypes]),
     status: z.enum([
       'New Member',
       'Active Member',
@@ -57,6 +51,8 @@ const registration = z
     anniversary: date.optional(),
     branch: short,
     maritalStatus: z.enum(['Single', 'Married', 'Widowed', 'Divorced']).optional(),
+    stateOfOrigin: short,
+    lga: short,
     phone: phone.optional(),
     altPhone: phone.optional(),
     whatsapp: phone.optional(),
