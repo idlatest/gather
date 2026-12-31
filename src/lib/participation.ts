@@ -1,7 +1,7 @@
 import { unitNames } from '../../shared/organization'
 import type { Member, OrgKind } from '../../shared/types'
 
-function ageBand(member: Member, end: string) {
+export function ageBand(member: Member, end: string) {
   if (!member.dob) return 'Unknown'
   const age =
     Number(end.slice(0, 4)) - Number(member.dob.slice(0, 4)) - Number(end.slice(5) < member.dob.slice(5))

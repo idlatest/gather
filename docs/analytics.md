@@ -2,6 +2,20 @@
 
 Open **Reports** after all attendance stations have synced. The [walkthrough](role-walkthrough.html) shows sample screens with fictional data. Dates follow West Africa Time.
 
+## Report on one service
+
+Open **Services → Past services → View report** or choose **Reports → Service attendance**. For today's service, use **View report** on the attendance desk. Check the date and time to distinguish multiple services on the same day. Select **Refresh report** after other stations finish syncing.
+
+The summary counts each confirmed attendee once, including visitors. The register separates members present, visitors and members with no recorded check-in. Use the status, zone and committee filters or search by name or membership number. Select **Summary only** to exclude the register from all exports.
+
+- **Export Excel** creates a workbook with a summary, the filtered register and available breakdowns.
+- **Export CSV** downloads the same sections in one file.
+- **Print or save PDF** includes every matching entry across pages. Choose **Save as PDF** in the print dialog.
+
+Filters change the register. Totals and breakdowns still cover the service within your access scope. Administrators can see full names and aggregate age and gender counts. Pastors see the profile fields available to their role. Unit leaders see only their assigned people. Protect files containing member details.
+
+**Not checked in** is provisional today. For an earlier service, **Absent** means no confirmed record for a currently eligible member registered by the service date. Check the register for omissions before follow-up. Gather hides absences when no attendance is confirmed, local uploads are pending, or a unit service cannot be matched to one group. Check-in times marked **scheduled** come from imports without an arrival time.
+
 ## Compare participation
 
 Choose 7, 30, 90 or 365 days and a service type. **Ending** defaults to yesterday. Selecting today includes partial results. The previous period has the same number of days. Check how many services have attendance in each period before interpreting a change.

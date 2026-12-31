@@ -138,15 +138,18 @@ body:has(.kiosk) {
   color: #50665d;
   margin-top: 7px;
 }
+.scanner-well.error,
 .kiosk-stage.error {
   background: #fff4f1;
   color: #a53728;
 }
+.scanner-well.duplicate,
 .kiosk-stage.duplicate,
 .kiosk-paused {
   background: #fff7e9;
   color: #835121;
 }
+.scanner-well.confirmed,
 .kiosk-stage.confirmed {
   background: #e1f7ea;
   color: #0b6445;

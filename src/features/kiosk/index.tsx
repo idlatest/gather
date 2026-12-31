@@ -1,208 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Camera,
-  CameraOff,
-  CheckCircle2,
   Church,
   CircleAlert,
   CloudCheck,
   CloudOff,
-  Info,
   LogOut,
   Maximize,
   Minimize,
   Monitor,
   PauseCircle,
-  QrCode,
   RefreshCw,
-  ScanLine,
 } from 'lucide-react'
 import type { Service } from '../../../shared/types'
 import { Button, useChurch } from '../../components/common'
 import { displayDate, today } from '../../lib/analytics'
 import { stationName } from '../../lib/offline'
-import { CameraScanner } from '../CameraScanner'
-
-type Feedback = { tone: 'confirmed' | 'duplicate' | 'error'; title: string; detail: string; id?: string }
-const duplicate: Feedback = {
-  tone: 'duplicate',
-  title: 'Already checked in',
-  detail: 'This card is recorded for this service.',
-}
-
-// Show only the information needed at the entrance. Detailed errors stay in the staff view.
-function failure(reason: unknown): Feedback {
-  const message = reason instanceof Error ? reason.message : ''
-  if (message.startsWith('Already checked in')) return duplicate
-  if (message.startsWith('No eligible member'))
-    return {
-      tone: 'error',
-      title: 'Card not recognized',
-      detail: 'Ask the attendance officer for help.',
-    }
-  return {
-    tone: 'error',
-    title: 'Check-in not saved',
-    detail: 'Please ask the attendance officer to try again.',
-  }
-}
-
-function Capture({ eventId }: { eventId: string }) {
-  const { station, stats } = useChurch()
-  const input = useRef<HTMLInputElement>(null)
-  const latest = useRef(0)
-  const [camera, setCamera] = useState(false)
-  const [receipt, setNotice] = useState<Feedback>()
-  const conflict = receipt?.id && station.conflicts.find((row) => row.id === receipt.id)
-  const notice = !conflict
-    ? receipt
-    : conflict.status === 'duplicate'
-      ? duplicate
-      : {
-          tone: 'error',
-          title: 'Check-in needs review',
-          detail: 'Ask the attendance officer to verify this scan.',
-        }
-  useEffect(() => {
-    if (!receipt) return
-    const timeout = window.setTimeout(() => setNotice(undefined), 2400)
-    return () => window.clearTimeout(timeout)
-  }, [receipt])
-
-  useEffect(() => {
-    // A keyboard-wedge scanner should keep working after a button or the background was tapped.
-    function routeToScanner(event: KeyboardEvent) {
-      const field = input.current
-      if (
-        !field ||
-        event.target === field ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.isComposing ||
-        event.key.length !== 1 ||
-        !event.key.trim()
-      )
-        return
-      event.preventDefault()
-      field.focus({ preventScroll: true })
-      field.value = event.key
-    }
-    function hide() {
-      if (document.visibilityState === 'hidden') {
-        latest.current++
-        setCamera(false)
-        setNotice(undefined)
-        if (input.current) input.current.value = ''
-      }
-    }
-    window.addEventListener('keydown', routeToScanner, true)
-    document.addEventListener('visibilitychange', hide)
-    return () => {
-      window.removeEventListener('keydown', routeToScanner, true)
-      document.removeEventListener('visibilitychange', hide)
-    }
-  }, [])
-
-  async function scan(raw: string) {
-    const token = raw.trim()
-    if (!token || document.visibilityState === 'hidden') return
-    // Submit every card even if storage is still confirming a previous scan.
-    const id = ++latest.current
-    setNotice(undefined)
-    try {
-      const row = await station.checkIn(eventId, { token })
-      if (id !== latest.current) return
-      const name = stats.memberById.get(row.memberId)?.firstName.trim().split(/\s+/)[0]
-      setNotice({
-        id: row.id,
-        tone: 'confirmed',
-        title: name ? 'Welcome, ' + name : 'Welcome',
-        detail: 'Check-in saved on this device.',
-      })
-    } catch (error) {
-      if (id === latest.current) setNotice(failure(error))
-    }
-  }
-
-  const Icon =
-    notice?.tone === 'confirmed' ? CheckCircle2 : notice?.tone === 'duplicate' ? Info : CircleAlert
-  return (
-    <div className="kiosk-card">
-      <div className={'kiosk-stage ' + (notice?.tone ?? '')}>
-        {camera ? (
-          <CameraScanner scan={scan} />
-        ) : (
-          <div className="kiosk-target" aria-hidden>
-            {notice ? <Icon size={66} /> : <QrCode size={66} />}
-          </div>
-        )}
-        <div className="kiosk-feedback" role="status" aria-live="polite" aria-atomic="true">
-          <h2>
-            {camera && notice && <Icon size={23} />}
-            {notice?.title ?? 'Scan a membership card'}
-          </h2>
-          <p>
-            {notice?.detail ??
-              (camera
-                ? 'Hold the QR code inside the frame.'
-                : 'Use a connected scanner or start the camera.')}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          aria-pressed={camera}
-          onClick={() => {
-            setCamera(!camera)
-            input.current?.focus({ preventScroll: true })
-          }}
-        >
-          {camera ? (
-            <>
-              <CameraOff />
-              Stop camera
-            </>
-          ) : (
-            <>
-              <Camera />
-              Start camera
-            </>
-          )}
-        </Button>
-      </div>
-      <form
-        className="kiosk-reader"
-        autoComplete="off"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const field = input.current!
-          const code = field.value
-          field.value = ''
-          field.focus({ preventScroll: true })
-          void scan(code)
-        }}
-      >
-        <div>
-          <ScanLine size={19} />
-          <input
-            ref={input}
-            aria-label="QR scanner input"
-            placeholder="Scan or paste a card code"
-            type="password"
-            inputMode="none"
-            autoFocus
-            required
-            maxLength={256}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </div>
-        <Button>Check in</Button>
-      </form>
-    </div>
-  )
-}
+import { CardScanner } from '../CardScanner'
 
 function StationStatus() {
   const { station, data } = useChurch()
@@ -330,7 +143,7 @@ export function Kiosk({ event, onExit }: { event: Service; onExit: () => void })
           </p>
         </div>
         {allowed ? (
-          <Capture key={event.id} eventId={event.id} />
+          <CardScanner key={event.id} eventId={event.id} kiosk />
         ) : (
           <div role="status" className="kiosk-card kiosk-paused">
             <PauseCircle size={45} />

@@ -3,7 +3,15 @@ import { labels, unitKinds } from './organization/directory'
 import { participationBreakdown } from '../lib/participation'
 import { needsAcknowledgement } from '../../shared/care'
 import { useIntelligence } from '../lib/use-intelligence'
-import { MessagesSquare, ChartColumn, ChartSpline, Activity, FileText, Users } from 'lucide-react'
+import {
+  MessagesSquare,
+  ChartColumn,
+  ChartSpline,
+  Activity,
+  ClipboardList,
+  FileText,
+  Users,
+} from 'lucide-react'
 import { useState, lazy, Suspense } from 'react'
 import { api, message } from '../lib/api'
 import type { CorrectionRequest } from '../../shared/types'
@@ -32,6 +40,7 @@ import {
 import { Trend, Engagement } from './Overview'
 
 const Briefing = lazy(() => import('./Briefing').then((m) => ({ default: m.Briefing })))
+const ServiceReportPanel = lazy(() => import('./insights/ServiceReportPanel'))
 const IntelligencePanel = lazy(() =>
   import('./insights/IntelligencePanel').then((m) => ({ default: m.IntelligencePanel })),
 )
@@ -47,15 +56,18 @@ const LeadershipPanel = lazy(() =>
 
 const views = [
   { key: '', label: 'Participation', icon: ChartColumn },
+  { key: 'service', label: 'Service attendance', icon: ClipboardList },
   { key: 'engagement', label: 'Engagement', icon: Activity },
   { key: 'retention', label: 'Retention', icon: Users },
   { key: 'leadership', label: 'Leadership', icon: FileText },
   { key: 'intelligence', label: 'Intelligence', icon: ChartSpline },
 ]
-export function Reports({ section = '' }: { section?: string }) {
+export function Reports({ section = '', serviceId }: { section?: string; serviceId?: string }) {
   const { stats, station, manageCare, go } = useChurch()
   const data = station.data!
-  const allowed = views.filter((v) => manageCare || !v.key || v.key === 'retention')
+  const allowed = views.filter(
+    (v) => manageCare || !v.key || v.key === 'service' || v.key === 'retention',
+  )
   const selected = allowed.find((v) => v.key === section)?.key || ''
   const through = dayOffset(today(), -1)
   const [question, ask] = useState<string>()
@@ -86,7 +98,9 @@ export function Reports({ section = '' }: { section?: string }) {
         </p>
       )}
       <Suspense fallback={<p role="status">Opening report…</p>}>
-        {selected === 'engagement' ? (
+        {selected === 'service' ? (
+          <ServiceReportPanel serviceId={serviceId} />
+        ) : selected === 'engagement' ? (
           <EngagementPanel data={data} stats={stats} />
         ) : selected === 'retention' ? (
           <RetentionPanel data={data} through={through} />
@@ -133,7 +147,7 @@ function ReportHeader({ onAsk }: { onAsk: () => void }) {
 }
 
 function Participation() {
-  const { stats, station, manageCare, admin } = useChurch()
+  const { stats, station, manageCare, admin, go } = useChurch()
   const data = station.data!
   const [period, setPeriod] = useState(30),
     [type, setType] = useState('All services'),
@@ -320,8 +334,17 @@ function Participation() {
             <div className="padded">
               {items.map((s) => (
                 <div className="mini-line" key={s.id}>
-                  {s.name} · {displayDate(s.date, true)}
+                  <span>
+                    {s.name} · {displayDate(s.date, true)} · {s.time}
+                  </span>
                   <b>{stats.confirmedByEvent.get(s.id)?.size || 0} present</b>
+                  <Button
+                    size="sm"
+                    variant="link"
+                    onClick={() => go('Reports', 'service/' + encodeURIComponent(s.id))}
+                  >
+                    View report
+                  </Button>
                 </div>
               ))}
             </div>

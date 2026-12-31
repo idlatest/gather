@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-export function CameraScanner({ scan }: { scan: (token: string) => void }) {
+export function CameraScanner({
+  scan,
+  children,
+}: {
+  scan: (token: string) => void
+  children?: ReactNode
+}) {
   const el = useRef<HTMLVideoElement>(null),
     onScan = useRef(scan)
   const [error, setError] = useState('')
@@ -29,7 +35,7 @@ export function CameraScanner({ scan }: { scan: (token: string) => void }) {
         const canvas = document.createElement('canvas'),
           ctx = canvas.getContext('2d', { willReadFrequently: true })!
         let last = '',
-          when = 0
+          lastSeen = 0
         function frame() {
           if (stopped) return
           if (video.readyState >= 2 && video.videoWidth) {
@@ -37,11 +43,12 @@ export function CameraScanner({ scan }: { scan: (token: string) => void }) {
               h = (canvas.height = Math.floor((video.videoHeight * w) / video.videoWidth))
             ctx.drawImage(video, 0, 0, w, h)
             const qr = read(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' })
-            if (qr?.data && (last !== qr.data || Date.now() - when > 3500)) {
+            // A held card is one scan. Ignore brief focus drops but let the next card through immediately.
+            if (qr?.data) {
+              if (last !== qr.data) onScan.current(qr.data)
               last = qr.data
-              when = Date.now()
-              onScan.current(last)
-            }
+              lastSeen = Date.now()
+            } else if (Date.now() - lastSeen > 900) last = ''
           }
           timer = window.setTimeout(frame, 230)
         }
@@ -67,6 +74,7 @@ export function CameraScanner({ scan }: { scan: (token: string) => void }) {
     <div className="camera">
       <video ref={el} playsInline muted />
       <i />
+      {children}
     </div>
   )
 }

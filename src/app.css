@@ -13,6 +13,7 @@
 @import './features/insights/engagement.css';
 @import './features/insights/retention.css';
 @import './features/insights/leadership.css';
+@import './features/insights/service-report.css';
 @import './features/insights/intelligence.css';
 @import './features/insights/briefing.css';
 @import './features/care/care.css';
@@ -1256,11 +1257,31 @@ input[type='checkbox'] {
   color: #58706a;
   font-size: 13px;
 }
-.scanner-well .btn {
+.scan-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scanner-well .scan-actions {
   margin-top: 6px;
 }
-.scanner-form input {
+.scan-feedback {
+  overflow-wrap: anywhere;
+}
+.scan-feedback p {
+  margin-top: 4px;
+}
+.scanner-well:is(.confirmed, .duplicate, .error) {
+  border: 1px solid currentColor;
+}
+.scanner-form > div {
   flex: 1;
+  min-width: 0;
+}
+.scanner-form input {
+  width: 100%;
 }
 .camera {
   position: relative;
@@ -1287,6 +1308,24 @@ input[type='checkbox'] {
   box-shadow: 0 0 0 100vmax #041b1645;
   clip-path: inset(-15% round 10px);
   pointer-events: none;
+}
+.scan-mark {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  pointer-events: none;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 2px white;
+}
+.scan-mark svg {
+  color: white;
+  width: 34px;
+  height: 34px;
 }
 .inline-label {
   gap: 10px;
@@ -1701,6 +1740,10 @@ progress {
   }
   .scanner-well {
     padding: 22px 10px;
+  }
+  .scan-actions .btn {
+    padding-inline: 10px;
+    gap: 6px;
   }
   .report-metrics {
     gap: 20px;

@@ -1,7 +1,7 @@
 import { Kiosk } from './kiosk'
 import { LiveMonitor, DeskManager } from './stations'
 import { useDeskActivity } from './stations/activity'
-import { CameraScanner } from './CameraScanner'
+import { CardScanner } from './CardScanner'
 import { scheduleLabel } from '../../shared/schedules'
 import { departed } from '../../shared/types'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -11,13 +11,12 @@ import {
   Maximize,
   Activity,
   Monitor,
-  Camera,
   CheckCircle2,
   ClipboardPlus,
+  ClipboardList,
   ScanLine,
   Users,
   WifiOff,
-  CameraOff,
   History,
 } from 'lucide-react'
 import type { CheckIn, Service } from '../../shared/types'
@@ -51,10 +50,9 @@ export function KioskSession({ event, onExit }: { event: Service; onExit: () => 
 
 export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) {
   const [mode, setMode] = useState<'Desk' | 'Live monitor' | 'Stations'>('Desk')
-  const { data, stats, selectedEvent, setSelectedEvent, station, admin, open } = useChurch()
+  const { data, stats, selectedEvent, setSelectedEvent, station, admin, open, go } = useChurch()
   const [query, setQuery] = useState(''),
     [history, setHistory] = useState(false),
-    [camera, setCamera] = useState(false),
     [manual, setManual] = useState(false)
   const [notice, setNotice] = useState<{ text: string; ok: boolean }>()
   const [filter, setFilter] = useState('')
@@ -82,7 +80,6 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
   const monitor = mode === 'Live monitor'
   function switchView(next: typeof mode) {
     setHistory(false)
-    setCamera(false)
     setNotice(undefined)
     setMode(next)
   }
@@ -98,10 +95,10 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                   memberMatches(stats.memberById.get(r.memberId)!, filter))),
           )
           .sort((a, b) => b.at.localeCompare(a.at))
-  async function checkIn(input: { memberId: string } | { token: string }) {
+  async function checkIn(memberId: string) {
     if (!event) return
     try {
-      const record = await station.checkIn(event.id, input)
+      const record = await station.checkIn(event.id, { memberId })
       const person = stats.memberById.get(record.memberId)
       setNotice({
         text:
@@ -189,7 +186,6 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                   if (e.target.value !== 'history') setSelectedEvent(e.target.value)
                   setNotice(undefined)
                   setFilter('')
-                  setCamera(false)
                 }}
               >
                 {!event && (
@@ -219,6 +215,19 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
               )}
               {!monitor && (
                 <>
+                  {!history &&
+                    event &&
+                    event.date <= today() &&
+                    station.online &&
+                    data.user.role !== 'attendance' && (
+                      <Button
+                        variant="outline"
+                        onClick={() => go('Reports', 'service/' + encodeURIComponent(event.id))}
+                      >
+                        <ClipboardList />
+                        View report
+                      </Button>
+                    )}
                   <span className="count">
                     <Users size={17} />
                     {history
@@ -231,7 +240,6 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                       variant="outline"
                       onClick={() => {
                         setHistory(!history)
-                        setCamera(false)
                         setNotice(undefined)
                         if (history)
                           setSelectedEvent(current.find((s) => s.id === selectedEvent)?.id || '')
@@ -262,7 +270,6 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                     aria-pressed={manual}
                     onClick={() => {
                       setManual(true)
-                      setCamera(false)
                       setNotice(undefined)
                     }}
                   >
@@ -295,7 +302,7 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                                   <Button
                                     size="sm"
                                     disabled={!station.canScan || stats.byEvent.get(event.id)?.has(m.id)}
-                                    onClick={() => checkIn({ memberId: m.id })}
+                                    onClick={() => checkIn(m.id)}
                                   >
                                     {stats.byEvent.get(event.id)?.has(m.id) ? 'Present' : 'Check in'}
                                   </Button>
@@ -308,56 +315,9 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                     </div>
                   </>
                 ) : (
-                  <>
-                    <div className="scanner-well">
-                      {camera ? (
-                        <CameraScanner scan={(token) => void checkIn({ token })} />
-                      ) : (
-                        <>
-                          <ScanLine size={44} />
-                          <h2>Scan a membership card</h2>
-                          <p>Use your camera or a connected QR scanner.</p>
-                        </>
-                      )}
-                      <Button disabled={!station.canScan} onClick={() => setCamera(!camera)}>
-                        {camera ? (
-                          <>
-                            <CameraOff />
-                            Stop camera
-                          </>
-                        ) : (
-                          <>
-                            <Camera />
-                            Start camera
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                    <form
-                      className="scanner-form"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        const field = e.currentTarget.elements.namedItem('token') as HTMLInputElement
-                        void checkIn({ token: field.value })
-                        field.value = ''
-                        field.focus()
-                      }}
-                    >
-                      <input
-                        name="token"
-                        type="password"
-                        autoComplete="off"
-                        aria-label="QR scanner input"
-                        placeholder="Scan or paste a card code"
-                        required
-                      />
-                      <Button disabled={!station.canScan} variant="outline">
-                        Check in
-                      </Button>
-                    </form>
-                  </>
+                  <CardScanner key={event.id} eventId={event.id} />
                 )}
-                {notice && (
+                {manual && notice && (
                   <div role="status" className={'callout ' + (notice.ok ? '' : 'warning')}>
                     {notice.ok && <CheckCircle2 size={18} />}
                     {notice.text}
@@ -475,6 +435,15 @@ export function Services() {
                       <td>{s.time}</td>
                       <td>{stats.byEvent.get(s.id)?.size || 0}</td>
                       <td>
+                        {s.date <= today() && (
+                          <Button
+                            size="sm"
+                            variant="link"
+                            onClick={() => go('Reports', 'service/' + encodeURIComponent(s.id))}
+                          >
+                            View report
+                          </Button>
+                        )}
                         {admin && station.online && s.date > today() && (
                           <Button
                             size="sm"

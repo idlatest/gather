@@ -299,11 +299,32 @@ try {
   await manage('Live monitor').click()
   await supervisor.getByLabel('0 confirmed').waitFor()
   await mobile()
+  // Count real Web Audio starts in the isolated browser, across desk and kiosk.
+  const scanSounds = await page.evaluateHandle(() => {
+    let count = 0
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) {
+      start.apply(this, args)
+      count++
+    }
+    return () => count
+  })
+  const beepCount = () => scanSounds.evaluate((count) => count())
+  assert.equal(await button('Scan sound').getAttribute('aria-pressed'), 'true')
+  await input('token').fill('unrecognized-card')
+  await input('token').press('Enter')
+  await page.getByText('Card not recognized', { exact: true }).waitFor()
+  assert.equal(await beepCount(), 0)
   // Simulate a backend outage with the network adapter still attached. There
   // will be no browser "online" event when requests start succeeding again.
   await page.route('**/api/**', (route) => route.abort('connectionfailed'))
   await input('token').fill(credential)
   await input('token').press('Enter')
+  const feedback = page.locator('.scanner-well.confirmed [role=status]')
+  await feedback.getByText('Check-in saved', { exact: true }).waitFor()
+  await feedback.getByText(/Ada Example .*Waiting to sync/).waitFor()
+  assert.equal(await beepCount(), 1)
+  await mobile()
   await page.getByText(/Offline check-in ·/).waitFor()
   await page.getByText('Pending', { exact: true }).waitFor()
   await button('Live monitor').click()
@@ -335,6 +356,9 @@ try {
   await page.getByLabel('QR scanner input').fill(credential)
   await page.getByLabel('QR scanner input').press('Enter')
   await kiosk.getByText('Already checked in').waitFor()
+  assert.equal(await beepCount(), 1, 'Retries and duplicate scans must stay silent')
+  await button('Scan sound').click()
+  assert.equal(await button('Scan sound').getAttribute('aria-pressed'), 'false')
   assert.equal((await state()).attendance, 1)
   await button('Exit kiosk').click()
   // The same card can check in to a second service without a network, including
@@ -348,12 +372,16 @@ try {
   await page.getByLabel('Service', { exact: true }).selectOption(evening)
   await button('Start kiosk').click()
   await kiosk.getByRole('heading', { name: 'Evening gathering' }).waitFor()
+  assert.equal(await button('Scan sound').getAttribute('aria-pressed'), 'false')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await context.setOffline(true)
   await kiosk.getByText(/Offline · 0 pending/).waitFor()
   await page.getByLabel('QR scanner input').fill(credential)
   await page.getByLabel('QR scanner input').press('Enter')
   await kiosk.getByText('Welcome, Ada', { exact: true }).waitFor()
+  await kiosk.getByText(/Saved on this device · Offline · Waiting to sync/).waitFor()
+  assert.equal(await beepCount(), 1, 'A muted station still shows successful check-ins')
+  await scanSounds.dispose()
   await kiosk.getByText(/Offline · 1 pending/).waitFor()
   await page.reload()
   await kiosk.getByRole('heading', { name: 'Evening gathering' }).waitFor()

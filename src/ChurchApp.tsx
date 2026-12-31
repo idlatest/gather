@@ -232,7 +232,9 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
   }
   function go(p: Page, eventId = '') {
     const section =
-      (p === 'Reports' && ['engagement', 'retention', 'leadership', 'intelligence'].includes(eventId)) ||
+      (p === 'Reports' &&
+        (['service', 'engagement', 'retention', 'leadership', 'intelligence'].includes(eventId) ||
+          eventId.startsWith('service/'))) ||
       (p === 'Follow-up' &&
         ['reminders', 'overdue', 'escalated', 'completed', 'review', 'welcome'].includes(eventId))
         ? '/' + eventId
@@ -478,7 +480,7 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                 ) : page === 'Services' ? (
                   <Services />
                 ) : page === 'Reports' ? (
-                  <Reports section={route.split('/')[1]} />
+                  <Reports section={route.split('/')[1]} serviceId={route.split('/')[2]} />
                 ) : page === 'Activity log' ? (
                   <AuditLog />
                 ) : page === 'Follow-up' ? (

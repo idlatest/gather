@@ -23,6 +23,8 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
   Object.defineProperty(globalThis, 'navigator', { value: window.navigator, configurable: true })
   let connected = true
   Object.defineProperty(window.navigator, 'onLine', { get: () => connected })
+  const vibrate = t.mock.fn(() => true)
+  Object.defineProperty(window.navigator, 'vibrate', { value: vibrate })
   const { createElement: h } = await import('react')
   const { act, cleanup, render, screen, waitFor, fireEvent, configure } =
     await import('@testing-library/react')
@@ -92,6 +94,7 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
     ),
   ).render()
   let stopped = false
+  let frames = 0
   Object.defineProperty(window.navigator, 'mediaDevices', {
     value: {
       getUserMedia: async () => ({
@@ -114,11 +117,15 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
   Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', {
     value: () => ({
       drawImage: () => {},
-      getImageData: () => ({ data: new Uint8ClampedArray(frame.pixels) }),
+      getImageData: () => {
+        frames++
+        return { data: new Uint8ClampedArray(frame.pixels) }
+      },
     }),
   })
 
   let exited = false
+  let attempts = 0
   function Desk() {
     const station = useStation()
     const data = station.data
@@ -126,7 +133,13 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
     const value: ContextValue = {
       admin: false,
       data,
-      station,
+      station: {
+        ...station,
+        checkIn(...args) {
+          attempts++
+          return station.checkIn(...args)
+        },
+      },
       stats: summarize(data),
       church: 'Test Assembly',
       manageCare: false,
@@ -166,8 +179,16 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
   await screen.findByText('Offline · 0 pending')
   await click('Start camera')
   await screen.findByText('Welcome, Ada')
+  // Simulate a frame beyond the old 3.5-second repeat interval with the same card still in view.
+  const previousFrames = frames
+  const later = Date.now() + 4000
+  const clock = t.mock.method(Date, 'now', () => later)
+  await waitFor(() => assert.ok(frames > previousFrames))
   await click('Stop camera')
+  clock.mock.restore()
   assert.ok(stopped)
+  assert.equal(attempts, 1, 'A held QR must not turn a success into a duplicate')
+  assert.equal(vibrate.mock.callCount(), 1)
   await screen.findByText('Offline · 1 pending')
   assert.doesNotMatch(window.document.body.textContent!, /Private|CH-100|camera-code/)
   await waitFor(() => assert.ok(!screen.queryByText('Welcome, Ada')))
@@ -180,22 +201,27 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
   assert.ok(screen.getByText('East entrance'))
   await user.keyboard(tokens[0] + '{Enter}')
   await screen.findByText('Already checked in')
+  assert.equal(vibrate.mock.callCount(), 1)
   await user.keyboard('invalid-code{Enter}')
   await screen.findByText('Card not recognized')
+  assert.equal(vibrate.mock.callCount(), 1)
   assert.equal(scanner().value, '')
   await user.click(screen.getByText('Early Worship'))
   await user.keyboard(tokens[1] + '{Enter}')
   await screen.findByText('Welcome, Lara')
   await screen.findByText('Offline · 2 pending')
+  assert.equal(vibrate.mock.callCount(), 2)
   assert.equal(syncCount, 0)
   network(true)
   await screen.findByText('All synced')
   assert.equal(syncCount, 1)
+  assert.equal(vibrate.mock.callCount(), 2, 'Sync must not repeat the local confirmation')
   assert.equal(source.attendance.length, 2)
   assert.ok(source.attendance.every((r) => r.eventId === service.id && r.station === source.desk?.name))
   await user.keyboard(tokens[2] + '{Enter}')
   await screen.findByText('Check-in needs review')
   await screen.findByText('Review needed')
+  assert.equal(vibrate.mock.callCount(), 3, 'A later rejection does not replay local feedback')
   assert.doesNotMatch(window.document.body.textContent!, /Private|CH-100|expired-code|Welcome, Jo/)
   source.desk!.paused = true
   network(true)

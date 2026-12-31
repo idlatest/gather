@@ -11,7 +11,11 @@ Use one staffed browser profile per entrance. Each operator needs an individual 
 
 ## At the entrance
 
-Select **Start kiosk** to keep one service on screen. Use **Start camera** or a scanner configured to send Enter after the code. A successful scan briefly shows the first name and confirms local storage. Check the pending count for upload status. Reloading in the same tab normally restores that service. Restart the camera if needed.
+Select **Start kiosk** to keep one service on screen. Use **Start camera** or a scanner configured to send Enter after the code. Reloading in the same tab normally restores that service. Restart the camera if needed.
+
+Wait for the green check mark before moving to the next card. The desk shows **Check-in saved** and the kiosk briefly welcomes the member by first name. Gather beeps once and supported phones vibrate when the check-in is saved on the device. Select **Sound on** to mute the beep for this browser. The visual confirmation still works if the browser blocks sound or vibration.
+
+**Waiting to sync** means the check-in still needs to reach the server. Keep the station signed in and review any sync issues. **Already checked in** means no new entry is needed. For **Card not recognized**, check the card or use manual check-in. Move the card out of view before scanning it again.
 
 Keep the kiosk supervised. **Exit kiosk** returns to the signed-in account without a PIN. Use an attendance officer login, lock unattended devices and keep the screen out of view of other visitors. For someone without a card, exit to **Manual check-in**, verify the person and service, then return to kiosk mode. Follow the church's separate procedures for child check-in, custody and release.
 
@@ -26,3 +30,5 @@ Keep the kiosk supervised. **Exit kiosk** returns to the signed-in account witho
 ## Close the register
 
 Reconnect every station using its original account. Wait for zero pending check-ins on each device and review any conflicts. A second scan at the same service counts once. A second service has a separate register. Compare with the headcount and send corrections through attendance history. Administrators review requests under **Activity log**. Sign out after reconciliation.
+
+Administrators, pastors and unit leaders can [view and export a service report](analytics.md#report-on-one-service). Use **Summary only** when the recipient only needs totals.

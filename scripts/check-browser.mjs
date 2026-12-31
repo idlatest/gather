@@ -2,6 +2,7 @@
 import { checkImport } from './check-import-browser.mjs'
 import { checkCare } from './check-care-browser.mjs'
 import { checkInsights } from './check-insights-browser.mjs'
+import { checkServiceReport } from './check-service-browser.mjs'
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import fastifyStatic from '@fastify/static'
@@ -100,6 +101,7 @@ try {
   )
   await page.emulateMedia({ media: 'screen' })
   await button('Close').click()
+  await checkServiceReport(page, data)
   await checkCare(page)
   const imported = await checkImport(page)
   await button('Messages').click()
