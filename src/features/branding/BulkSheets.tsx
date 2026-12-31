@@ -19,12 +19,14 @@ function Caption({
   y,
   width,
   size,
+  preferLastSpace,
 }: {
   text: string
   x: number
   y: number
   width: number
   size: number
+  preferLastSpace?: boolean
 }) {
   const letters = Array.from(text)
   const lines = [text]
@@ -41,6 +43,9 @@ function Caption({
         break
       }
     }
+    // Keep the first and middle names together when they fit on the first line.
+    const lastSpace = letters.lastIndexOf(' ')
+    if (preferLastSpace && lastSpace > 0 && lastSpace * size * 0.58 <= width) split = lastSpace
     lines[0] = letters.slice(0, split).join('').trim()
     lines.push(letters.slice(split).join('').trim())
   }
@@ -90,7 +95,7 @@ function Card({ card, church, brand }: { card: PrintableCard; church: string; br
       </g>
       {photo && <image href={photo} x="37" y="142" width="132" height="132" />}
       <g fill="#192b27">
-        <Caption text={card.name} x={37} y={photo ? 333 : 257} width={448} size={41} />
+        <Caption text={card.name} x={37} y={photo ? 333 : 257} width={448} size={41} preferLastSpace />
         <text x="37" y={photo ? 430 : 368} fontWeight="560" fontSize={33} fill={color}>
           {publicId}
         </text>

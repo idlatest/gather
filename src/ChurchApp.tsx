@@ -591,7 +591,7 @@ function Panels({ panel: p }: { panel: Panel }) {
         <div className="stack">
           <SearchBox value={q} onChange={setQ} placeholder="Search by name or member ID…" />
           {matches.map((m) => (
-            <Person key={m.id} member={m} />
+            <Person key={m.id} member={m} showMiddleName />
           ))}
           {!matches.length && <Empty>No matching members.</Empty>}
         </div>

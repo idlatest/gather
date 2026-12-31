@@ -7,7 +7,7 @@ import {
   type UnitFilters,
 } from '../registration/UnitFilters'
 import { Button, Dialog, Paginated, SearchBox, useChurch } from '../../components/common'
-import { fullName, isRegistered, memberMatches, membershipId } from '../../lib/analytics'
+import { isRegistered, memberMatches, membershipId, nameWithMiddle } from '../../lib/analytics'
 import { api, message } from '../../lib/api'
 import { BulkSheets, type PrintableCard } from './BulkSheets'
 
@@ -237,7 +237,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                           onChange={(e) => select([member.id], e.target.checked)}
                         />
                         <span>
-                          {fullName(member)} <small>{membershipId(member)}</small>
+                          {nameWithMiddle(member)} <small>{membershipId(member)}</small>
                         </span>
                         <small>{unitSummary(member, data.orgSettings) || member.status}</small>
                       </label>

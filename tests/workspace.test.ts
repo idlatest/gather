@@ -97,6 +97,7 @@ test('admin workspace loads real reports, issues cards, assigns care and reconci
   const decoded = jsQR(new Uint8ClampedArray(graphic.pixels), graphic.width, graphic.height)
   assert.ok(decoded)
   assert.match(decoded.data, /^[\w-]{43}$/)
+  assert.equal(card.querySelector('.card-owner h2')?.textContent, 'Emmanuel Sunday')
   assert.equal(card.querySelector('.card-owner p')?.textContent, person.publicId)
   assert.ok(!card.textContent?.includes(person.id))
   assert.equal(createHash('sha256').update(decoded.data).digest('hex'), person.qrHash)

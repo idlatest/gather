@@ -19,6 +19,8 @@ export const displayTime = (iso: string) =>
     minute: '2-digit',
   })
 export const fullName = (m: Member) => [m.firstName, m.surname].join(' ')
+export const nameWithMiddle = (m: Member) =>
+  [m.firstName, m.middleName?.trim(), m.surname].filter(Boolean).join(' ')
 export const membershipId = (m: Pick<Member, 'id' | 'publicId'>) => m.publicId ?? m.id
 export function memberMatches(m: Member, q: string) {
   const search = q.trim().toLowerCase()
@@ -26,6 +28,8 @@ export function memberMatches(m: Member, q: string) {
     const code = search.toUpperCase().replace(/[-\s]/g, '')
     if (m.publicId.replaceAll('-', '').includes(code)) return true
   }
+  // A search by first name and surname should also find people with middle names.
+  if (m.middleName && fullName(m).toLowerCase().includes(search)) return true
   return [m.firstName, m.middleName, m.surname, m.id, m.phone]
     .join(' ')
     .toLowerCase()

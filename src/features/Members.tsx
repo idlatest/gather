@@ -38,7 +38,14 @@ import {
   useChurch,
 } from '../components/common'
 import { api, message } from '../lib/api'
-import { displayDate, download, fullName, memberMatches, membershipId } from '../lib/analytics'
+import {
+  displayDate,
+  download,
+  fullName,
+  memberMatches,
+  membershipId,
+  nameWithMiddle,
+} from '../lib/analytics'
 
 export function Directory({ visitors }: { visitors: boolean }) {
   const { data, admin, open, stats } = useChurch()
@@ -152,7 +159,7 @@ export function Directory({ visitors }: { visitors: boolean }) {
                   {slice.map((m) => (
                     <tr key={m.id}>
                       <td>
-                        <Person member={m} />
+                        <Person member={m} showMiddleName />
                       </td>
                       <td>
                         <span
@@ -231,7 +238,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
           <Avatar name={fullName(m)} />
         </Portrait>
         <span>
-          <h2>{[m.firstName, m.middleName, m.surname].filter(Boolean).join(' ')}</h2>
+          <h2>{nameWithMiddle(m)}</h2>
           <small>
             {membershipId(m)} · {m.status}
           </small>
@@ -333,6 +340,7 @@ export function CardDialog({ member }: { member: Member }) {
   const { close, admin, station, church, notify, data } = useChurch()
   const branding = data.branding
   const publicId = membershipId(member)
+  const name = nameWithMiddle(member)
   const photo = usePortrait(member.id, !!branding?.cardPhoto)
   const [token, setToken] = useState(''),
     [error, setError] = useState(''),
@@ -367,11 +375,7 @@ export function CardDialog({ member }: { member: Member }) {
     setSaving(true)
     setError('')
     try {
-      await saveCard(
-        ref.current,
-        { id: publicId, name: fullName(member), church, photo: photo.src },
-        branding,
-      )
+      await saveCard(ref.current, { id: publicId, name, church, photo: photo.src }, branding)
     } catch {
       setError('Unable to save a card on this device. Try Print card instead.')
     } finally {
@@ -394,7 +398,7 @@ export function CardDialog({ member }: { member: Member }) {
           <div className="card-owner">
             {photo.src && <img src={photo.src} alt="Member portrait" />}
             <div>
-              <h2>{fullName(member)}</h2>
+              <h2>{name}</h2>
               <p>{publicId}</p>
             </div>
           </div>

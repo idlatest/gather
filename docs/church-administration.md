@@ -50,6 +50,8 @@ Under **Place of origin**, enter the member’s **State of origin** and **Local 
 
 ## Membership numbers and cards
 
+Cards show first name, middle name (when recorded) and surname. When two members share a first name and surname, compare their middle names and card numbers before printing. Correct a missing middle name in **Edit profile**, then save or print the card again.
+
 Gather assigns each profile a permanent number such as `COC-4827-KM`. The four digits and two letters are random and carry no information about seniority or joining date. Gather skips `0`, `1`, `I` and `O` to make the numbers easier to read.
 
 Existing profiles receive their numbers automatically on upgrade. Search **Members** by the new number or the old `CH-000001` ID. Printed QR codes still work. To update the printed number, save or print the card again. Use **Replace card** only when you need to invalidate a QR code. The membership number stays the same.

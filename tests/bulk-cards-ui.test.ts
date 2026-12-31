@@ -6,7 +6,7 @@ import jsQR from 'jsqr'
 import type { Bootstrap, Member } from '../shared/types'
 import type { ContextValue } from '../src/components/common'
 import type { Station } from '../src/lib/use-station'
-import { summarize } from '../src/lib/analytics'
+import { nameWithMiddle, summarize } from '../src/lib/analytics'
 
 test('bulk print keeps filtered selections across pages, prevents partial printing and fits ten scannable cards per sheet', async (t) => {
   const { window } = new JSDOM('<html><body></body></html>', {
@@ -46,6 +46,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     id: 'CH-' + String(n + 1).padStart(6, '0'),
     publicId: 'COC-4827-K' + 'ABCDEFGHJKLMNPQRSTUVWXYZ'[n],
     firstName: 'Member',
+    middleName: ['Emmanuel', 'Daniel'][n],
     surname: 'Example',
     registrationType: n === 21 ? 'First-Time Visitor' : 'Existing Member',
     registrationDate: '2024-01-01',
@@ -94,7 +95,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
       cards: ids.map((id: string) => ({
         id,
         publicId: members.find((m) => m.id === id)!.publicId,
-        name: 'Member Example',
+        name: nameWithMiddle(members.find((m) => m.id === id)!),
         token: 'opaque-' + id,
       })),
       brandingRevision: 'one',
@@ -116,6 +117,14 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   click('Select matches')
   click('Reset filters')
   assert.equal(screen.getByText('21 matches').textContent, '21 matches')
+  const search = screen.getByPlaceholderText('Find members by name or ID')
+  fireEvent.change(search, { target: { value: 'Member Example' } })
+  assert.ok(screen.getByText('21 matches'))
+  assert.ok(screen.getByRole('checkbox', { name: /Member Emmanuel Example COC-4827-KA/ }))
+  assert.ok(screen.getByRole('checkbox', { name: /Member Daniel Example COC-4827-KB/ }))
+  fireEvent.change(search, { target: { value: 'Emmanuel' } })
+  assert.ok(screen.getByText('1 match'))
+  click('Reset filters')
   click('Next page')
   click('Select matches')
   click('Prepare cards')
@@ -136,6 +145,14 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   assert.equal(requests[0]?.[0], 'CH-000001')
   assert.equal(card.getAttribute('aria-label'), 'Membership card for COC-4827-KA')
   assert.match(card.textContent ?? '', /COC-4827-KA/)
+  const printedName = (node: Element) =>
+    Array.from(node.querySelectorAll('g[fill="#192b27"] text[data-field-width]'), (el) => el.textContent)
+  assert.deepEqual(printedName(card), ['Member Emmanuel', 'Example'])
+  assert.deepEqual(printedName(sheets[0]!.querySelectorAll('.bulk-card')[1]!), [
+    'Member Daniel',
+    'Example',
+  ])
+  assert.deepEqual(printedName(sheets[0]!.querySelectorAll('.bulk-card')[2]!), ['Member Example'])
   assert.doesNotMatch(card.textContent ?? '', /CH-/)
   const xml = new window.XMLSerializer().serializeToString(card)
   const image = new Resvg(xml).render()

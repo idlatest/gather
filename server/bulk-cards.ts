@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { membershipId } from '../shared/analytics'
+import { membershipId, nameWithMiddle } from '../shared/analytics'
 import { departed, type Branding, type Member, type User } from '../shared/types'
 import type { Query } from './database'
 import { qrToken } from './identity'
@@ -41,7 +41,7 @@ export async function batchCards(sql: Query, user: User, secret: string, body: u
     return {
       id,
       publicId: member.publicId,
-      name: member.firstName + ' ' + member.surname,
+      name: nameWithMiddle(member),
       token: qrToken(secret, row.nonce),
       ...(row.image && { photo: row.image }),
     }

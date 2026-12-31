@@ -34,10 +34,11 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
     password: randomUUID(),
     setupCode,
   })
-  async function add(firstName: string, visitor = false) {
+  async function add(firstName: string, visitor = false, middleName?: string) {
     return (
       await owner('members', {
         firstName,
+        middleName,
         surname: 'Example',
         registrationDate: '2024-01-01',
         consent: true,
@@ -48,7 +49,7 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
       })
     ).json<Member>().id
   }
-  const ada = await add('Ada'),
+  const ada = await add('Ada', false, 'Eno'),
     tunde = await add('Tunde'),
     guest = await add('Grace', true)
   const ids = [tunde, ada]
@@ -72,7 +73,8 @@ test('batch cards preserve selection order and QR identity, enforce permissions 
   await owner('members/' + ada + '/photo', { revision: null, pixels }, 200, 'PATCH')
   const first = (await owner('cards/batch', batch)).json()
   assert.equal(first.cards[0].id, tunde)
-  assert.deepEqual(first.cards[1], { id: ada, publicId, name: 'Ada Example', token })
+  assert.equal(first.cards[0].name, 'Tunde Example')
+  assert.deepEqual(first.cards[1], { id: ada, publicId, name: 'Ada Eno Example', token })
   const { revision } = (
     await owner(
       'branding',

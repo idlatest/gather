@@ -78,6 +78,7 @@ try {
   await input('state').fill('Lagos')
   await mobile()
   await input('firstName').fill('Ada')
+  await input('middleName').fill('Oluwadarasimi')
   await input('surname').fill('Example')
   const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format().slice(5, 7)
   await input('dob').fill('1987-' + month + '-01')
@@ -143,6 +144,8 @@ try {
   await page.locator('.brand-mark').waitFor()
   await mobile()
   await button('Members').click()
+  const cardName = 'Ada Oluwadarasimi Example'
+  await page.getByRole('button', { name: new RegExp('^' + cardName) }).waitFor()
   await button('View profile').click()
   for (const detail of ['Distant Member', 'Ogun', 'Abeokuta South']) {
     await page.locator('.profile .details').getByText(detail, { exact: true }).waitFor()
@@ -172,11 +175,42 @@ try {
   await button('Save milestone').click()
   await page.getByText('Foundations course', { exact: true }).waitFor()
   await button('Membership card').click()
+  assert.equal(await page.locator('.membership-card .card-owner h2').innerText(), cardName)
   assert.equal(await page.locator('.membership-card .card-owner p').textContent(), publicId)
+  await page.setViewportSize({ width: 340, height: 780 })
+  const fits = await page.locator('.membership-card').evaluate((card) => {
+    const name = card.querySelector('.card-owner h2')
+    const number = card.querySelector('.card-owner p')
+    const photo = card.querySelector('.card-owner img')
+    return (
+      card.scrollWidth <= card.clientWidth &&
+      name.scrollWidth <= name.clientWidth &&
+      name.getBoundingClientRect().bottom <= number.getBoundingClientRect().top &&
+      (!photo || photo.getBoundingClientRect().right <= name.getBoundingClientRect().left)
+    )
+  })
+  assert.ok(fits, 'The full name should fit beside the photo and above the membership number')
   await mobile()
   const [qrFile] = await Promise.all([page.waitForEvent('download'), button('Save QR').click()])
   assert.equal(qrFile.suggestedFilename(), publicId + '-qr.svg')
+  // Capture the actual text drawn by Save card, including names wrapped across lines.
+  const takeCardText = await page.evaluateHandle(() => {
+    const canvas = CanvasRenderingContext2D.prototype
+    const draw = canvas.fillText
+    const lines = []
+    canvas.fillText = function (text, ...args) {
+      lines.push(text)
+      return draw.call(this, text, ...args)
+    }
+    return () => {
+      canvas.fillText = draw
+      return lines.join(' ')
+    }
+  })
   const [file] = await Promise.all([page.waitForEvent('download'), button('Save card').click()])
+  const drawnText = await takeCardText.evaluate((take) => take())
+  await takeCardText.dispose()
+  assert.ok(drawnText.includes(cardName), 'Downloaded card must include the full member name')
   assert.equal(file.suggestedFilename(), publicId + '-card.png')
   assert.equal(await file.failure(), null)
   // Decode the actual download. The attendance desk never reads profile data or an API token.

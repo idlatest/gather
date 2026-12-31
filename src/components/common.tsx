@@ -2,7 +2,14 @@ import { Portrait } from '../features/branding/Portrait'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Search, X, FileDown, ArrowRight } from 'lucide-react'
 import type { Bootstrap, Member, Task, TaskKind, Service, CheckIn } from '../../shared/types'
-import { displayDate, displayTime, fullName, membershipId, type Summary } from '../lib/analytics'
+import {
+  displayDate,
+  displayTime,
+  fullName,
+  membershipId,
+  nameWithMiddle,
+  type Summary,
+} from '../lib/analytics'
 import type { Station } from '../lib/use-station'
 import { Button } from './ui/button'
 export { Button }
@@ -72,7 +79,15 @@ export function Avatar({ name }: { name: string }) {
     </span>
   )
 }
-export function Person({ member, subtitle }: { member: Member; subtitle?: string }) {
+export function Person({
+  member,
+  subtitle,
+  showMiddleName,
+}: {
+  member: Member
+  subtitle?: string
+  showMiddleName?: boolean
+}) {
   const { open } = useChurch()
   return (
     <button className="person" onClick={() => open({ type: 'member', member })}>
@@ -80,7 +95,7 @@ export function Person({ member, subtitle }: { member: Member; subtitle?: string
         <Avatar name={fullName(member)} />
       </Portrait>
       <span>
-        <strong>{fullName(member)}</strong>
+        <strong>{showMiddleName ? nameWithMiddle(member) : fullName(member)}</strong>
         <small>{subtitle ?? membershipId(member)}</small>
       </span>
     </button>
