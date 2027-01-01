@@ -5,9 +5,19 @@ Use one staffed browser profile per entrance. Each operator needs an individual 
 ## Before the service
 
 1. In **Services → New service**, create one event or [schedule a series](recurring-services.md). Each occurrence has its own register. Verify the date, time and service name in West Africa Time.
-2. In **Members → Print cards**, filter by committee, zone, branch, department, fellowship, status or name. Additional assignments also match. Select current members individually or choose **Select matches**. Selections survive filter changes. Review the total, including any hidden selections. Prepare up to 300 cards at once.
-3. Select **Prepare cards → Print A4 sheets**. Print portrait at 100% with headers and footers off. A full sheet holds ten 86 × 54 mm cards. Check one page on the actual printer and scan a sample before continuing. Secure printed cards, discarded sheets and any saved PDFs. Printing reuses each current credential. Replace a lost card from its profile.
+2. In **Members → Print cards**, start with **To print**. Filter by date, name, membership status or group. Additional assignments also match. Select individuals or choose **Select matches**. Changing the print status or date range clears the selection. Other filters keep it, so check the total for hidden selections. Prepare up to 300 cards at once.
+3. Select **Prepare cards → Print A4 sheets**. Print portrait at 100% with headers and footers off. A full sheet holds ten 86 × 54 mm cards. Check the sheets and scan a sample before choosing **Confirm printed**. Secure printed cards, discarded sheets and any saved PDFs.
 4. Open **Attendance → Desk** online on every scanner. Select today's service. On the administrator's device, use **Attendance → Stations** to match the displayed station names and rename them by location. Verify each device's offline readiness in the sync menu. Keep the tab open.
+
+## Avoid repeat printing
+
+**To print** shows current cards without a confirmed print. On the first run, select cards you know were printed earlier and use **Mark already printed → Confirm printed**. This records today's confirmation time. Old preview logs cannot establish whether the job printed.
+
+- **Added to Gather** uses the recorded time the person became a member in Gather, including visitor conversions. Select dates to reveal optional start and end times in West Africa Time. Both endpoint minutes count. For instance, 09:00 through 09:29 includes 09:29:59.
+- **Registration date** uses the date on the form, including backdated registrations and older records without an entry timestamp.
+- **Printed → Print confirmed** filters by the latest confirmation time. Use this view for deliberate reprints. Reprinting keeps the QR code. Replacing a lost card puts its new QR code in **To print**.
+
+After a cancelled or partially successful job, choose **Leave unconfirmed**. Select only the successful cards and use **Mark already printed**. Administrators can also confirm single prints from **Membership card**. Previews, downloads and member self-service printing leave the office queue unchanged.
 
 ## At the entrance
 

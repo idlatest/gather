@@ -228,6 +228,8 @@ export type Bootstrap = {
   orgSettings?: OrgSettings
   branding?: Branding
   photoVersions?: Record<string, string>
+  cardPrints?: Record<string, string>
+  memberAddedAt?: Record<string, string>
   contactEligibility?: Record<string, boolean>
   priorVisitorRegistrations?: Record<string, string>
   expiresAt: number

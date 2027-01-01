@@ -1,27 +1,54 @@
 import { z } from 'zod'
-import { membershipId, nameWithMiddle } from '../shared/analytics'
-import { departed, type Branding, type Member, type User } from '../shared/types'
+import { isRegistered, membershipId, nameWithMiddle } from '../shared/analytics'
+import type { Branding, Member, User } from '../shared/types'
 import type { Query } from './database'
 import { qrToken } from './identity'
 import { id } from './members'
 import { audit, ensure, isAdmin } from './store'
 
+export async function cardPrintSchema(sql: Query) {
+  await sql.run(`CREATE TABLE IF NOT EXISTS card_prints (
+    member_id TEXT NOT NULL REFERENCES members(id), qr_hash TEXT NOT NULL,
+    printed_at TEXT NOT NULL, user_id TEXT NOT NULL, previous INTEGER NOT NULL,
+    PRIMARY KEY (member_id, qr_hash, printed_at))`)
+}
+
+// Keep the old ledger when a card is replaced, but only count a confirmation
+// for the credential currently on the member's profile.
+async function latestPrints(sql: Query, ids?: string[]) {
+  const profile = sql.dialect === 'postgres' ? 'm.data::json' : 'm.data'
+  const rows = await sql.all<{ member_id: string; printed_at: string }>(
+    `SELECT c.member_id, MAX(c.printed_at) AS printed_at
+     FROM card_prints c JOIN members m ON m.id=c.member_id
+     WHERE m.retired=0 AND c.qr_hash=(${profile} ->> 'qrHash')
+     ${ids ? 'AND c.member_id IN (' + ids.map(() => '?').join(',') + ')' : ''}
+     GROUP BY c.member_id`,
+    ids,
+  )
+  return Object.fromEntries(rows.map((row) => [row.member_id, row.printed_at]))
+}
+
+export async function cardPrintSnapshot(sql: Query, members: Member[]) {
+  // Registration dates can be backdated or imported. A visitor becomes
+  // eligible on conversion. Never manufacture midnight times for legacy data.
+  const item = sql.dialect === 'postgres' ? 'data::json' : 'data'
+  const stamps = await sql.all<{ member_id: string; added_at: string }>(
+    `SELECT member_id, MIN(${item} ->> 'recordedAt') AS added_at FROM milestones
+     WHERE ((${item} ->> 'kind')='Registration' AND (${item} ->> 'detail') NOT LIKE '% · Visitor')
+        OR ((${item} ->> 'kind')='Status' AND (${item} ->> 'detail') LIKE 'Visitor → %')
+     GROUP BY member_id`,
+  )
+  const current = new Set(members.filter(isRegistered).map((member) => member.id))
+  const memberAddedAt: Record<string, string> = {}
+  for (const { member_id, added_at } of stamps)
+    if (added_at && current.has(member_id)) memberAddedAt[member_id] = added_at
+  return { cardPrints: await latestPrints(sql), memberAddedAt }
+}
+
 type Row = { id: string; data: string; nonce: string; image?: string }
 
-// At most two A4 sheets per transaction to bound photo payloads and time under
-// the write lock. Preparing a batch never issues or revokes credentials.
-export async function batchCards(sql: Query, user: User, secret: string, body: unknown) {
-  ensure(isAdmin(user), 'Not authorized', 403)
-  const { ids } = z
-    .object({ ids: z.array(id).min(1).max(20) })
-    .strict()
-    .parse(body)
+async function selectedMembers(sql: Query, ids: string[], photos = false) {
   ensure(new Set(ids).size === ids.length, 'Choose each member only once.')
-  const [setting] = await sql.all<{ value: string }>(
-    "SELECT value FROM settings WHERE key_name='branding'",
-  )
-  const branding: Branding | undefined = setting && JSON.parse(setting.value)
-  const photos = branding?.cardPhoto
   const rows = await sql.all<Row>(
     `SELECT m.id,m.data,m.nonce${photos ? ',p.image' : ''} FROM members m
      ${photos ? 'LEFT JOIN member_photos p ON p.member_id=m.id' : ''}
@@ -29,23 +56,94 @@ export async function batchCards(sql: Query, user: User, secret: string, body: u
     ids,
   )
   const byId = new Map(rows.map((row) => [row.id, row]))
-  const cards = ids.map((id) => {
+  return ids.map((id) => {
     const row = byId.get(id)
     ensure(row, 'A selected profile is no longer available. Refresh the directory.', 409)
     const member = JSON.parse(row.data) as Member
+    ensure(isRegistered(member), 'Choose current members only. Check ' + membershipId(member) + '.', 409)
+    return { member, nonce: row.nonce, image: row.image }
+  })
+}
+
+// At most two A4 sheets per transaction to bound photo payloads and time under
+// the write lock. Preparing a batch never issues or revokes credentials.
+export async function batchCards(sql: Query, user: User, secret: string, body: unknown) {
+  ensure(isAdmin(user), 'Not authorized', 403)
+  const { ids, unprintedOnly } = z
+    .object({ ids: z.array(id).min(1).max(20), unprintedOnly: z.boolean().optional() })
+    .strict()
+    .parse(body)
+  const [setting] = await sql.all<{ value: string }>(
+    "SELECT value FROM settings WHERE key_name='branding'",
+  )
+  const branding: Branding | undefined = setting && JSON.parse(setting.value)
+  const selected = await selectedMembers(sql, ids, branding?.cardPhoto)
+  if (unprintedOnly) {
+    const printed = await latestPrints(sql, ids)
     ensure(
-      member.status !== 'Visitor' && !departed(member),
-      'Choose current members only. Check ' + membershipId(member) + '.',
+      !ids.some((id) => printed[id]),
+      'A selected card was already printed. Refresh the directory.',
       409,
     )
-    return {
-      id,
-      publicId: member.publicId,
-      name: nameWithMiddle(member),
-      token: qrToken(secret, row.nonce),
-      ...(row.image && { photo: row.image }),
-    }
-  })
+  }
+  const cards = selected.map(({ member, nonce, image }) => ({
+    id: member.id,
+    publicId: member.publicId,
+    name: nameWithMiddle(member),
+    token: qrToken(secret, nonce),
+    ...(image && { photo: image }),
+  }))
   await audit(sql, user, 'Membership cards prepared', ids.join(', '))
   return { cards, brandingRevision: branding?.revision ?? null }
+}
+
+const confirmation = z
+  .object({
+    cards: z
+      .array(
+        z
+          .object({
+            id,
+            qrHash: z.string().regex(/^[0-9a-f]{64}$/),
+            printedAt: z.iso.datetime().nullable(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(300),
+    previous: z.boolean().optional(),
+  })
+  .strict()
+
+// The caller holds the database writer lock. Confirm the whole selection or
+// nothing, even when another administrator printed or replaced a card.
+export async function confirmCards(sql: Query, user: User, body: unknown) {
+  ensure(isAdmin(user), 'Not authorized', 403)
+  const { cards, previous } = confirmation.parse(body)
+  const ids = cards.map((card) => card.id)
+  const selected = await selectedMembers(sql, ids)
+  const printed = await latestPrints(sql, ids)
+  let timestamp = Date.now()
+  for (const [i, { member }] of selected.entries()) {
+    const last = printed[member.id] ?? null
+    ensure(
+      cards[i].qrHash === member.qrHash && cards[i].printedAt === last && !(previous && last),
+      'The card or its print status changed. Refresh the directory and review your selection.',
+      409,
+    )
+    if (last) timestamp = Math.max(timestamp, Date.parse(last) + 1)
+  }
+  const printedAt = new Date(timestamp).toISOString()
+  await sql.run(
+    'INSERT INTO card_prints (member_id,qr_hash,printed_at,user_id,previous) VALUES ' +
+      cards.map(() => '(?,?,?,?,?)').join(','),
+    cards.flatMap(({ id, qrHash }) => [id, qrHash, printedAt, user.id, previous ? 1 : 0]),
+  )
+  await audit(
+    sql,
+    user,
+    previous ? 'Prior card printing recorded' : 'Membership cards printed',
+    ids.join(', '),
+  )
+  return { printedAt }
 }

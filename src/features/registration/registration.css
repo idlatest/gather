@@ -248,6 +248,31 @@ body:has(.register-dialog[open]) {
 .reg-warning .reg-field {
   margin-top: 12px;
 }
+.reg-match-block {
+  color: #962f26;
+  background: #fff4f1;
+}
+.reg-match-notice {
+  color: #2f536e;
+  background: #eef6fc;
+}
+.reg-match {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.reg-match span {
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.reg-match p {
+  flex-basis: 100%;
+}
 .reg-field :is(input, select):disabled {
   color: var(--reg-muted);
   background: #f5f7f8;

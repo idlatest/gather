@@ -6,7 +6,7 @@ import { departed, memberTypes, orgKinds, visitorTypes } from '../shared/types'
 import { extraKeys, isMultiple, maxAssignments, unitNameKey } from '../shared/organization'
 import { z } from 'zod'
 import type { Member, User, Task, CheckIn } from '../shared/types'
-import { duplicateReason } from '../shared/dedup'
+import { duplicateDirectory } from '../shared/dedup'
 import type { Query } from './database'
 import { digest, qrToken, randomKey } from './identity'
 import { audit, ensure, insertMember, isAdmin, lagosDay, lookupMember, memberId, rows } from './store'
@@ -174,24 +174,23 @@ export async function saveMember(
     }
   }
   const all = await rows<Member>(sql, 'SELECT data FROM members WHERE retired=0')
-  const matches = all.flatMap((m) => {
-    if (m.id === target) return []
-    const field = duplicateReason(data, m, previous)
-    return field ? [{ field, id: m.id, label: membershipId(m) }] : []
-  })
-  const conflict = matches.find((m) => m.field === 'email') ?? matches[0]
+  const directory = duplicateDirectory<Member>()
+  for (const person of all) if (person.id !== target) directory.add(person, person)
+  const matches = directory.check(data, previous).filter((hit) => hit.action !== 'notice')
+  const conflict = matches[0]
   if (conflict) {
     ensure(
-      conflict.field !== 'email' && duplicateOverrideReason && manager,
+      conflict.action === 'review' && duplicateOverrideReason && manager,
       manager
-        ? 'Possible duplicate ' + conflict.field + ' in ' + conflict.label
+        ? `Possible duplicate of ${membershipId(conflict.person)}. ${conflict.confidence} confidence · ${conflict.detail}.`
         : 'Contact an administrator to check for duplicates',
       409,
     )
   }
   async function logOverride(key: string) {
     if (!matches.length || !duplicateOverrideReason) return
-    const detail = [key, matches.map((m) => m.field + ' on ' + m.id).join(', '), duplicateOverrideReason]
+    const reviewed = matches.map((m) => `${m.person.id} (${m.confidence} confidence · ${m.detail})`)
+    const detail = [key, reviewed.join(', '), duplicateOverrideReason]
     await audit(sql, user, 'Duplicate match reviewed', detail.join(' · '))
   }
   if (previous) {

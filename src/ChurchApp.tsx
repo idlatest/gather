@@ -524,7 +524,7 @@ function Panels({ panel: p }: { panel: Panel }) {
     [error, setError] = useState('')
   if (
     (p.type === 'task' && p.task && !data.tasks.some((task) => task.id === p.task?.id)) ||
-    (p.type === 'member' && !stats.memberById.has(p.member.id))
+    ((p.type === 'member' || p.type === 'card') && !stats.memberById.has(p.member.id))
   )
     return (
       <Dialog title="Record unavailable" onClose={close}>
@@ -537,7 +537,10 @@ function Panels({ panel: p }: { panel: Panel }) {
         <MemberProfile member={stats.memberById.get(p.member.id) ?? p.member} />
       </Dialog>
     )
-  if (p.type === 'card') return <CardDialog member={p.member} />
+  if (p.type === 'card') {
+    const current = stats.memberById.get(p.member.id)!
+    return <CardDialog key={current.qrHash} member={current} />
+  }
   if (p.type === 'merge') return <MergeDialog member={p.member} />
   if (p.type === 'new' || p.type === 'edit' || p.type === 'visitor')
     return (

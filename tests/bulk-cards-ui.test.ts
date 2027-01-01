@@ -44,6 +44,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   })
   const members = Array.from({ length: 24 }, (_, n): Member => ({
     id: 'CH-' + String(n + 1).padStart(6, '0'),
+    qrHash: 'a'.repeat(64),
     publicId: 'COC-4827-K' + 'ABCDEFGHJKLMNPQRSTUVWXYZ'[n],
     firstName: 'Member',
     middleName: ['Emmanuel', 'Daniel'][n],
@@ -60,6 +61,11 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   }))
   const data: Bootstrap = {
     members,
+    memberAddedAt: {
+      [members[0].id]: '2026-12-30T23:00:00.000Z',
+      [members[1].id]: '2026-12-31T10:30:59.999Z',
+      [members[2].id]: '2026-12-31T10:31:00.000Z',
+    },
     user: { id: 'owner', role: 'system', name: 'Owner' },
     demo: false,
     expiresAt: Date.now() + 3600000,
@@ -76,7 +82,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     admin: true,
     manageCare: true,
     church: 'Community Church',
-    station: { online: true } as Station,
+    station: { online: true, async reload() {} } as Station,
     go() {},
     open() {},
     close() {},
@@ -86,9 +92,18 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   }
   const print = t.mock.method(window, 'print', () => {})
   const requests: string[][] = []
+  const confirmations: {
+    cards: { id: string; qrHash: string; printedAt: string | null }[]
+    previous: boolean
+  }[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/cards/confirm') {
+      confirmations.push(JSON.parse(init.body as string))
+      return Response.json({ printedAt: '2027-01-01T11:30:10.000Z' })
+    }
     assert.equal(url, '/api/cards/batch')
-    const { ids } = JSON.parse(init.body as string)
+    const { ids, unprintedOnly } = JSON.parse(init.body as string)
+    assert.equal(unprintedOnly, true)
     requests.push(ids)
     if (requests.length === 2) return Response.json({ error: 'Server offline' }, { status: 503 })
     return Response.json({
@@ -160,6 +175,9 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   assert.equal(decoded?.data, 'opaque-CH-000001')
   click('Print A4 sheets')
   assert.equal(print.mock.callCount(), 1)
+  click('Leave unconfirmed')
+  assert.equal(confirmations.length, 0)
+  click('Print A4 sheets')
   const changed = members.map((m, i) => (i === 0 ? { ...m, qrHash: 'new' } : m))
   rerender(view({ ...context, data: { ...data, members: changed } }))
   assert.equal(window.document.querySelectorAll('.bulk-card').length, 0)
@@ -173,4 +191,50 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     (screen.getByRole('button', { name: 'Prepare cards' }) as HTMLButtonElement).disabled,
     true,
   )
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  change('From', '2026-12-31')
+  change('Through', '2026-12-31')
+  assert.ok(screen.getByText('3 matches'))
+  change('End time', '11:30')
+  assert.ok(screen.getByText('2 matches'))
+  change('Start time', '11:31')
+  assert.ok(screen.getByText(/end must be at or after/))
+  change('Start time', '11:30')
+  assert.ok(screen.getByText('1 match'))
+  click('Select matches')
+  click('Mark already printed')
+  click('Cancel')
+  assert.equal(confirmations.length, 0)
+  click('Mark already printed')
+  click('Confirm printed')
+  await screen.findByText('0 selected')
+  const entry = { id: members[1].id, qrHash: members[1].qrHash, printedAt: null }
+  assert.deepEqual(confirmations, [{ cards: [entry], previous: true }])
+  click('Select matches')
+  click('Prepare cards')
+  await screen.findByRole('button', { name: 'Print A4 sheets' })
+  click('Print A4 sheets')
+  click('Confirm printed')
+  await screen.findByText('0 selected')
+  assert.deepEqual(confirmations[1], { cards: [entry], previous: false })
+  click('Select matches')
+  change('Filter by', 'registered')
+  assert.ok(screen.getByText('0 selected'))
+  change('From', '2024-01-01')
+  change('Through', '2024-01-01')
+  assert.ok(screen.getByText('21 matches'))
+  assert.equal(screen.queryByLabelText('Start time'), null)
+  rerender(
+    view({ ...context, data: { ...data, cardPrints: { [entry.id]: '2026-12-31T23:30:10.000Z' } } }),
+  )
+  assert.ok(screen.getByText('20 matches'))
+  click('Printed 1')
+  change('Through', '2026-12-31')
+  assert.ok(screen.getByText('0 matches'))
+  change('Through', '2027-01-01')
+  assert.ok(screen.getByText('1 match'))
+  assert.ok(screen.getByText('Printed · 1 Jan 2027, 00:30 WAT'))
+  click('Select matches')
+  assert.equal(screen.queryByRole('button', { name: 'Mark already printed' }), null)
 })

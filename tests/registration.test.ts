@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { duplicateReason, normalizePhone } from '../shared/dedup'
+import { directoryMatches, duplicateDirectory, duplicateReason, normalizePhone } from '../shared/dedup'
 import type { Member, MemberInput } from '../shared/types'
 import { previewCSV, template, maxRows } from '../src/features/registration/csv'
 import { cleanInput, initialValues, similarName, validate } from '../src/features/registration/member'
@@ -90,6 +90,82 @@ test('duplicate reasons agree across the directory and CSV checks', () => {
   assert.ok(!similarName('chika okon', 'edith okon'))
 })
 
+test('confidence combines independent evidence and treats missing details as unknown', () => {
+  const directory = duplicateDirectory<string>()
+  const names = { firstName: 'Emmanuel', surname: 'Sunday' }
+  const original = { ...names, middleName: 'James', dob: '1985-02-09', phone: '08012345678' }
+  directory.add(original, 'original')
+  const match = (data: typeof names & Partial<typeof original>) => directory.check(data)[0]
+  assert.equal(match({ ...names, firstName: 'Paul' }), undefined)
+  assert.equal(match({ ...names, firstName: 'Emanuel' }).confidence, 'Low')
+  assert.equal(match({ ...names, middleName: 'Peter', dob: '1985-02-10' }).action, 'notice')
+  assert.equal(match({ ...names, middleName: 'Peter' }).confidence, 'Medium')
+  assert.equal(match({ ...names, firstName: 'Paul', phone: '+2348012345678' }).confidence, 'Medium')
+  assert.equal(match({ ...names, phone: '0801 234 5678' }).confidence, 'High')
+  assert.equal(match({ ...names, firstName: 'Emanuel', dob: original.dob }).confidence, 'High')
+  assert.equal(match({ ...original, phone: undefined }).confidence, 'High')
+  assert.equal(match({ ...original, middleName: 'Jámés', phone: '+2348012345678' }).action, 'block')
+  const incomplete = duplicateDirectory<string>()
+  incomplete.add(names, 'names')
+  assert.equal(incomplete.check(names)[0].confidence, 'Medium')
+})
+
+test('mixed matches are strongest first and approved exceptions survive unrelated changes', () => {
+  const names = { firstName: 'Emmanuel', surname: 'Sunday' }
+  const details = { ...names, middleName: 'James', dob: '1985-02-09', phone: '08012345678' }
+  const directory = duplicateDirectory<string>()
+  directory.add({ ...details, firstName: 'Paul' }, 'shared number')
+  directory.add({ ...details, firstName: 'Emanuel' }, 'typo')
+  directory.add(details, 'same person')
+  directory.add({ ...names, email: 'test@example.org' }, 'same email')
+  const hits = directory.check({ ...details, email: 'Test@example.org' })
+  assert.deepEqual(
+    hits.map((h) => [h.person, h.action]),
+    [
+      ['same email', 'block'],
+      ['same person', 'block'],
+      ['typo', 'review'],
+      ['shared number', 'review'],
+    ],
+  )
+  assert.deepEqual(directory.check(details, details), [])
+  assert.equal(directory.check(details, { ...details, middleName: 'Peter' })[0].action, 'block')
+  assert.equal(directory.check(details, { ...details, dob: undefined })[0].action, 'block')
+})
+
+test('directory index finds the strongest review on both profiles and skips unrelated or low matches', () => {
+  const base = { ...member, email: undefined, phone: undefined, middleName: 'James', dob: '1980-01-02' }
+  const records: Member[] = [
+    { ...base, id: 'a', phone: '08012345678' },
+    { ...base, id: 'b', firstName: 'Mary', phone: '+2348012345678' },
+    { ...base, id: 'c', firstName: 'Ayo Olu', surname: 'Ade', phone: '0801 234 5678' },
+    { ...base, id: 'd', firstName: 'Adey' },
+    { ...base, id: 'e', firstName: 'Jane', email: 'Jane@example.org' },
+    { ...base, id: 'f', firstName: 'John', email: 'jane@EXAMPLE.org' },
+    { ...base, id: 'namesake', middleName: 'Rose', dob: '1990-03-20' },
+    { ...base, id: 'spelling', firstName: 'Adee', dob: undefined },
+    { ...base, id: 'unrelated', firstName: 'Timothy' },
+    { ...base, id: 'g', firstName: 'Caro', surname: 'De', dob: undefined },
+    { ...base, id: 'h', firstName: 'Caro', surname: 'De', dob: undefined },
+  ]
+  const matches = directoryMatches(records)
+  assert.equal(matches.size, 8)
+  assert.equal(matches.get('a')?.person.id, 'c')
+  assert.equal(matches.get('c')?.person.id, 'a')
+  assert.equal(matches.get('a')?.action, 'block')
+  assert.equal(matches.get('b')?.confidence, 'Medium')
+  assert.equal(matches.get('d')?.reason, 'similar name')
+  assert.equal(matches.get('e')?.reason, 'email')
+  assert.equal(matches.get('g')?.person.id, 'h')
+  assert.equal(directoryMatches([member, member]).size, 0)
+  for (const current of records) {
+    const others = duplicateDirectory<Member>()
+    for (const peer of records) if (peer.id !== current.id) others.add(peer, peer)
+    const strongest = others.check(current).find((hit) => hit.action !== 'notice')
+    assert.deepEqual(matches.get(current.id), strongest)
+  }
+})
+
 const header = 'First Name,Last Name,Registration Date,Consent,Signature,Signed Date,Phone Number'
 const row = 'Mercy,Daniel,2024-02-29,yes,Mercy Daniel,2024-02-29,07010000000'
 
@@ -124,6 +200,27 @@ test('CSV detects duplicates against the directory and in a batch and handles vi
   assert.match(entries[3].warnings.join(' '), /Missing phone/)
   assert.match(entries[4].warnings.join(' '), /Similar name/)
   assert.ok(entries[5].errors.length)
+})
+
+test('CSV distinguishes namesakes and describes each match without exposing contact or birth details', () => {
+  const existing = { ...member, middleName: 'Luke', dob: '1985-02-09' }
+  const rows = previewCSV(
+    [
+      'firstName,surname,middleName,dob,phone,registrationDate,consent,status',
+      'Ade,Ayo Olu,Paul,1984-01-01,07000011122,2024-01-01,yes,Visitor',
+      'Ade,Ayo Olu,Luke,1985-02-09,+2348012345678,2024-01-01,yes,Visitor',
+      'Ade,Ayo Olu,Paul,1984-01-01,07000011122,2024-01-01,yes,Visitor',
+      'Ade,Ayo Olúu,Luke,1985-02-09,07000033344,2024-01-01,yes,Visitor',
+    ].join('\n'),
+    [existing],
+  ).rows
+  assert.deepEqual(rows[0].errors, [])
+  assert.match(rows[0].warnings.join(' '), /Low confidence.*Middle names and dates of birth differ/)
+  assert.match(rows[1].errors.join(' '), /COC-4827-KM.*Very high confidence/)
+  assert.match(rows[2].errors.join(' '), /row 2.*Very high confidence/)
+  assert.match(rows[3].errors.join(' '), /High confidence.*Similar name.*date of birth/)
+  for (const { warnings, errors } of rows)
+    assert.doesNotMatch([...warnings, ...errors].join(' '), /1985|08012345678|Luke/)
 })
 
 test('CSV rejects invalid structure, conflicting statuses, unknown values, and malformed data', () => {
@@ -165,7 +262,7 @@ test('registration and CSV dialogs', async (t) => {
     requestAnimationFrame: window.requestAnimationFrame.bind(window),
   })
   const { createElement } = await import('react')
-  const { render, screen, cleanup, waitFor } = await import('@testing-library/react')
+  const { render, screen, cleanup, waitFor, fireEvent } = await import('@testing-library/react')
   const { default: userEvent } = await import('@testing-library/user-event')
   const { RegistrationDialog, ImportDialog } = await import('../src/features/registration')
   const user = userEvent.setup({ document: window.document })
@@ -333,6 +430,49 @@ test('registration and CSV dialogs', async (t) => {
         (records[0] as { duplicateOverrideReason: string }).duplicateOverrideReason,
         'Family shares a phone',
       )
+    },
+  )
+
+  await t.test(
+    'middle name and birth date update the warning and invalidate a stale exception',
+    async () => {
+      const records: MemberInput[] = []
+      render(
+        createElement(RegistrationDialog, {
+          members: [{ ...member, middleName: 'Peter', dob: '1980-01-01' }],
+          onClose,
+          onSave: async (data) => {
+            records.push(data)
+          },
+        }),
+      )
+      await user.type(input(/First name/), 'Ade')
+      await user.type(input(/Surname/), 'Ayo Olu')
+      assert.ok(screen.getByText('Medium confidence'))
+      await user.click(input(/different people/))
+      await user.type(input(/Reason for the exception/), 'Verified two records')
+      await user.type(input(/Middle name/), 'Peter')
+      fireEvent.change(input(/Date of birth/), { target: { value: '1980-01-01' } })
+      assert.ok(screen.getByText('High confidence'))
+      assert.equal(input(/different people/).checked, false)
+      await user.type(input(/Primary phone/), '08012345678')
+      assert.ok(screen.getByText('Very high confidence'))
+      assert.equal(screen.queryByLabelText(/different people/), null)
+      await user.click(button('Continue'))
+      assert.ok(screen.getByText(/The name matches another record/))
+      await user.clear(input(/Primary phone/))
+      await user.clear(input(/Middle name/))
+      await user.type(input(/Middle name/), 'Paul')
+      fireEvent.change(input(/Date of birth/), { target: { value: '1984-01-02' } })
+      assert.ok(screen.getByText('Low confidence'))
+      assert.equal(screen.queryByLabelText(/different people/), null)
+      await user.click(button('Continue'))
+      await user.click(button('Continue'))
+      await user.click(input(/guardian confirms/))
+      await user.type(input(/Signature/), 'Ade Paul Ayo Olu')
+      await user.click(button('Add member'))
+      assert.equal(records.length, 1)
+      assert.equal(records[0].duplicateOverrideReason, undefined)
     },
   )
 

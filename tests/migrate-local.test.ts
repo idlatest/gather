@@ -59,6 +59,19 @@ async function localChurch(t: TestContext) {
     })
     const cardPath = 'members/' + member.id + '/card'
     const card = await call<{ token: string }>(cardPath)
+    const printed = await call<Member>('members', {
+      firstName: 'Ada',
+      surname: 'Example',
+      status: 'Active Member',
+      registrationType: 'Existing Member',
+      registrationDate: lagosDay(),
+      signature: 'Ada Example',
+      signedDate: lagosDay(),
+      consent: true,
+    })
+    await call('cards/confirm', {
+      cards: [{ id: printed.id, qrHash: printed.qrHash, printedAt: null }],
+    })
     const event = await call<Service>('events', {
       name: 'Sunday Worship',
       date: lagosDay(),
@@ -217,6 +230,7 @@ test(
         'org_units',
         'unit_history',
         'member_photos',
+        'card_prints',
         'milestones',
         'account_security',
         'checkin_stations',
@@ -259,6 +273,8 @@ test(
       assert.deepEqual(after.attendance, before.attendance)
       assert.deepEqual(after.branding, before.branding)
       assert.deepEqual(after.photoVersions, before.photoVersions)
+      assert.deepEqual(after.cardPrints, before.cardPrints)
+      assert.deepEqual(after.memberAddedAt, before.memberAddedAt)
       assert.deepEqual(after.units, before.units)
       assert.deepEqual((await app.inject({ url: '/api/' + cardPath, cookies })).json(), card)
     } finally {

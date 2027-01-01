@@ -2,13 +2,12 @@ import Papa from 'papaparse'
 import { csv, membershipId } from '../../lib/analytics'
 import type { Member, MemberInput, OrgSettings } from '../../../shared/types'
 import { extraKeys, isEnabled } from '../../../shared/organization'
-import { memberNameKey, normalizePhone } from '../../../shared/dedup'
+import { duplicateDirectory } from '../../../shared/dedup'
 import {
   channels,
   cleanInput,
   maritalStatuses,
   memberTypes,
-  similarName,
   statuses,
   validate,
   visitorTypes,
@@ -238,15 +237,8 @@ export function previewSheet(
       if (value) legacyRows.set(value, [...(legacyRows.get(value) ?? []), row])
     }
 
-  const names = new Map<string, string>()
-  const phones = new Map<string, string>()
-  const emails = new Map<string, string>()
-  function remember(person: MemberInput, label: string) {
-    names.set(memberNameKey(person), label)
-    if (person.phone) phones.set(normalizePhone(person.phone), label)
-    if (person.email) emails.set(person.email.toLowerCase(), label)
-  }
-  for (const member of members) remember(member, membershipId(member))
+  const directory = duplicateDirectory<string>()
+  for (const member of members) directory.add(member, membershipId(member))
 
   const rows: PreviewRow[] = body.map(({ values, row }) => {
     const errors: string[] = []
@@ -305,22 +297,13 @@ export function previewSheet(
     errors.push(...Object.values(validate(data)))
     if (!data.phone) warnings.push('Missing phone number.')
     if (data.firstName && data.surname) {
-      const name = memberNameKey(data)
-      const match =
-        names.get(name) ||
-        (data.phone && phones.get(normalizePhone(data.phone))) ||
-        (data.email && emails.get(data.email.toLowerCase()))
-      if (match) errors.push(`Possible duplicate of ${match}.`)
-      else {
-        for (const [existing, label] of names) {
-          if (similarName(name, existing)) {
-            warnings.push(`Similar name to ${label}. Check spelling.`)
-            break
-          }
-        }
+      for (const { person, confidence, detail, action } of directory.check(data)) {
+        const message = `Possible duplicate of ${person}. ${confidence} confidence · ${detail}`
+        if (action === 'notice') warnings.push(message)
+        else errors.push(message + '.')
       }
     }
-    if (!errors.length) remember(data, `row ${row}`)
+    if (!errors.length) directory.add(data, `row ${row}`)
     return { row, legacyId, data, errors, warnings }
   })
   return { rows, ignored: headers.filter((_, index) => !fields[index]) }

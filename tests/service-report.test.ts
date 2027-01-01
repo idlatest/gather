@@ -80,6 +80,8 @@ test('one register per service counts each person once and includes all their co
     [report.total, report.members, report.visitors, report.qr, report.manual, report.absent],
     [2, 1, 1, 1, 1, 1],
   )
+  // Scheduled import times, retries and out-of-scope scans do not create arrivals.
+  assert.deepEqual(report.arrivals.slots, [{ start: '09:10', end: '09:15', count: 1 }])
   assert.deepEqual(
     report.rows.map((r) => [r.name, r.status, r.method, r.time]),
     [
@@ -111,6 +113,7 @@ test('provisional, pending and unrecorded services cannot turn missing scans int
   data.attendance = []
   const empty = serviceReport(data, 'morning', [], after)!
   assert.equal(empty.absent, null)
+  assert.equal(empty.arrivals.total, 0)
   assert.deepEqual(empty.rows, [])
   assert.match(empty.unavailable, /No confirmed check-ins/)
 })
@@ -174,9 +177,11 @@ test('exports respect account roles and include secondary assignments in a leade
   )
   data.user.role = 'leader'
   assert.equal(serviceReport(data, 'morning', [], after), undefined)
+  data.attendance[1].station = 'Private desk'
   data.user.unit = 'Choir'
   const scoped = serviceReport(data, 'morning', [], after)!
   assert.equal(scoped.total, 1)
+  assert.equal(scoped.arrivals.total, 1)
   assert.equal(scoped.absent, 1)
   const sheets = serviceSheets(scoped, 'Church', initialFilter)
   assert.match(JSON.stringify(sheets), /Ada Example/)

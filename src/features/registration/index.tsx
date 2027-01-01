@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'reac
 import { ArrowRight, Check, Plus, X } from 'lucide-react'
 import type { Member, MemberInput, OrgUnit, OrgKind, OrgSettings } from '../../../shared/types'
 import { extraKeys, isEnabled, maxAssignments, unitNames } from '../../../shared/organization'
-import { duplicateReason, memberNameKey } from '../../../shared/dedup'
+import { duplicateDirectory } from '../../../shared/dedup'
 import { membershipId } from '../../lib/analytics'
 import {
   channels,
@@ -10,7 +10,6 @@ import {
   initialValues,
   maritalStatuses,
   memberTypes,
-  similarName,
   statuses,
   textLimit,
   today,
@@ -136,36 +135,24 @@ export function RegistrationDialog({
     }
   }, [members, units])
 
-  const { firstName, surname, phone, email } = value
-  const match = useMemo(() => {
-    const identity = { firstName, surname, phone, email }
-    const key = memberNameKey(identity)
-    let similar: Member | undefined
-    const hits: { person: Member; reason: string }[] = []
-    for (const person of members) {
-      if (person.id === initial?.id) continue
-      const reason = duplicateReason(identity, person, initial)
-      if (reason) hits.push({ person, reason })
-      if (
-        firstName &&
-        surname &&
-        !similar &&
-        (!initial || key !== memberNameKey(initial)) &&
-        similarName(key, memberNameKey(person))
-      )
-        similar = person
+  const directory = useMemo(() => {
+    const index = duplicateDirectory<Member>()
+    if (!selfService) {
+      for (const person of members) if (person.id !== initial?.id) index.add(person, person)
     }
-    if (!hits.length && !similar) return null
-    const hardBlock = hits.some((hit) => hit.reason === 'email') || (!!selfService && hits.length > 0)
-    const exact = hits.length > 0
-    if (!exact && similar) hits.push({ person: similar, reason: 'similar name' })
+    return index
+  }, [members, initial?.id, selfService])
+  const { firstName, surname, middleName, dob, phone, email } = value
+  const match = useMemo(() => {
+    const identity = { firstName, surname, middleName, dob, phone, email }
+    const hits = directory.check(identity, initial)
+    if (!hits.length) return null
     return {
       hits,
-      exact,
-      hardBlock,
-      key: JSON.stringify([key, phone, email, hits.map((hit) => hit.person.id)]),
+      strongest: hits[0],
+      key: JSON.stringify([identity, hits.map((hit) => [hit.person.id, hit.confidence, hit.detail])]),
     }
-  }, [firstName, surname, phone, email, members, initial, selfService])
+  }, [directory, initial, firstName, surname, middleName, dob, phone, email])
 
   useLayoutEffect(() => {
     const area = body.current
@@ -184,7 +171,7 @@ export function RegistrationDialog({
 
   function update(key: keyof MemberInput, item: string | boolean) {
     setMessage('')
-    const identityChanged = ['firstName', 'surname', 'phone', 'email'].includes(key)
+    const identityChanged = ['firstName', 'surname', 'middleName', 'dob', 'phone', 'email'].includes(key)
     if (identityChanged) setReviewed('')
     setErrors((old) => ({
       ...old,
@@ -233,10 +220,11 @@ export function RegistrationDialog({
     if (busy) return
     const data = cleanInput(value)
     const issues = validate(data, !!initial)
-    if (!match?.exact) delete data.duplicateOverrideReason
-    if (match?.hardBlock || (match && reviewed !== match.key))
-      issues.firstName = `The ${match.hits[0].reason} matches another record. Check ${membershipId(match.hits[0].person)} before continuing.`
-    else if (match?.exact && (data.duplicateOverrideReason?.length ?? 0) < 8)
+    const hit = match?.strongest
+    if (hit?.action !== 'review') delete data.duplicateOverrideReason
+    if (hit && (hit.action === 'block' || (hit.action === 'review' && reviewed !== match?.key)))
+      issues.firstName = `The ${hit.reason} matches another record. Check ${membershipId(hit.person)} before continuing.`
+    else if (hit?.action === 'review' && (data.duplicateOverrideReason?.length ?? 0) < 8)
       issues.duplicateOverrideReason = 'Explain the exception in at least 8 characters.'
     const visible = Object.entries(issues).filter(([key]) => final || stepOf(key) <= step)
     setErrors(Object.fromEntries(visible))
@@ -460,24 +448,31 @@ export function RegistrationDialog({
                 {field('phone', 'Primary phone', { type: 'tel' })}
                 {field('email', 'Email address', { type: 'email' })}
                 {match && (
-                  <div className="reg-wide reg-warning" role="status">
-                    {match.hits.map(({ person, reason }) => (
-                      <p key={person.id}>
+                  <div
+                    className={`reg-wide reg-warning reg-match-${match.strongest.action}`}
+                    role="status"
+                  >
+                    {match.hits.map(({ person, confidence, detail }) => (
+                      <div key={person.id} className="reg-match">
                         <strong>
-                          {person.firstName} {person.surname} ({membershipId(person)})
-                        </strong>{' '}
-                        · {reason}
-                      </p>
+                          {[person.firstName, person.middleName, person.surname]
+                            .filter(Boolean)
+                            .join(' ')}{' '}
+                          ({membershipId(person)})
+                        </strong>
+                        <span>{confidence} confidence</span>
+                        <p>{detail}</p>
+                      </div>
                     ))}
-                    {match.hardBlock ? (
+                    {match.strongest.action === 'block' ? (
                       <p>
-                        {selfService
-                          ? 'Ask an administrator to check this match.'
-                          : 'Email addresses must be unique. Check the existing profile.'}
+                        {match.strongest.reason === 'email'
+                          ? 'Email addresses must be unique. Check the existing profile.'
+                          : 'Use the existing profile or correct the matching details before saving.'}
                       </p>
-                    ) : (
+                    ) : match.strongest.action === 'review' ? (
                       <>
-                        <p>For a repeat visit, check in the existing person.</p>
+                        <p>Check the existing profile before adding a separate record.</p>
                         <label className="reg-check">
                           <input
                             type="checkbox"
@@ -486,16 +481,17 @@ export function RegistrationDialog({
                               setReviewed(e.target.checked ? match.key : '')
                               setErrors((old) => ({ ...old, firstName: undefined }))
                             }}
-                          />{' '}
+                          />
                           I confirmed these are different people.
                         </label>
-                        {match.exact &&
-                          reviewed === match.key &&
+                        {reviewed === match.key &&
                           field('duplicateOverrideReason', 'Reason for the exception', {
                             required: true,
                             hint: 'For example, siblings share a phone',
                           })}
                       </>
+                    ) : (
+                      <p>You can continue if these are different people.</p>
                     )}
                   </div>
                 )}

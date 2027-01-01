@@ -22,10 +22,13 @@ import {
   type UnitFilters,
 } from './registration/UnitFilters'
 import { MemberHistory } from './milestones'
+import { DuplicateReview } from './DuplicateReview'
 import { Portrait, usePortrait } from './branding/Portrait'
 import { PhotoEditor } from './branding/PhotoEditor'
 import { saveCard } from './branding/saveCard'
 import { BulkCards } from './branding/BulkCards'
+import { cardTime, printEntry } from './branding/card-printing'
+import { PrintConfirmation } from './branding/PrintConfirmation'
 import {
   Avatar,
   Button,
@@ -42,6 +45,7 @@ import {
   displayDate,
   download,
   fullName,
+  isRegistered,
   memberMatches,
   membershipId,
   nameWithMiddle,
@@ -53,12 +57,14 @@ export function Directory({ visitors }: { visitors: boolean }) {
   const [query, setQuery] = useState(''),
     [filter, setFilter] = useState(visitors ? 'Visitors' : 'All people'),
     [groups, setGroups] = useState<UnitFilters>({})
+  const reviewing = admin && filter === 'Possible duplicates'
   const members = data.members
     .filter(
       (m) =>
         memberMatches(m, query) &&
         matchesUnits(m, groups, data.orgSettings) &&
-        (filter === 'All people' ||
+        (reviewing ||
+          filter === 'All people' ||
           (filter === 'Visitors'
             ? m.status === 'Visitor'
             : filter === 'Incomplete'
@@ -124,7 +130,7 @@ export function Directory({ visitors }: { visitors: boolean }) {
               'On Leave',
               'Transferred',
               'Exited',
-              ...(admin ? ['Incomplete'] : []),
+              ...(admin ? ['Incomplete', 'Possible duplicates'] : []),
             ].map((f) => (
               <option key={f}>{f}</option>
             ))}
@@ -139,61 +145,65 @@ export function Directory({ visitors }: { visitors: boolean }) {
         {filter === 'Incomplete' && (
           <p className="callout">Missing phone number. Check with the person before adding details.</p>
         )}
-        <Paginated
-          key={JSON.stringify([query, filter, groups])}
-          items={members}
-          render={(slice) => (
-            <div className="scroll-table">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Status</th>
-                    <th>Assignments</th>
-                    {admin && <th>Phone</th>}
-                    <th>Last attended</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {slice.map((m) => (
-                    <tr key={m.id}>
-                      <td>
-                        <Person member={m} showMiddleName />
-                      </td>
-                      <td>
-                        <span
-                          className={
-                            'badge ' +
-                            (m.status === 'Active Member'
-                              ? 'green'
-                              : m.status === 'Visitor'
-                                ? 'purple'
-                                : 'grey')
-                          }
-                        >
-                          {m.status}
-                        </span>
-                      </td>
-                      <td className="wrap-text">{unitSummary(m, data.orgSettings) || '—'}</td>
-                      {admin && <td>{m.phone || 'Missing'}</td>}
-                      <td>{last.get(m.id) ? displayDate(last.get(m.id)!, true) : '—'}</td>
-                      <td>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          onClick={() => open({ type: 'member', member: m })}
-                        >
-                          View profile
-                        </Button>
-                      </td>
+        {reviewing ? (
+          <DuplicateReview filters={JSON.stringify([query, groups])} members={members} />
+        ) : (
+          <Paginated
+            key={JSON.stringify([query, filter, groups])}
+            items={members}
+            render={(slice) => (
+              <div className="scroll-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Status</th>
+                      <th>Assignments</th>
+                      {admin && <th>Phone</th>}
+                      <th>Last attended</th>
+                      <th></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        />
+                  </thead>
+                  <tbody>
+                    {slice.map((m) => (
+                      <tr key={m.id}>
+                        <td>
+                          <Person member={m} showMiddleName />
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              'badge ' +
+                              (m.status === 'Active Member'
+                                ? 'green'
+                                : m.status === 'Visitor'
+                                  ? 'purple'
+                                  : 'grey')
+                            }
+                          >
+                            {m.status}
+                          </span>
+                        </td>
+                        <td className="wrap-text">{unitSummary(m, data.orgSettings) || '—'}</td>
+                        {admin && <td>{m.phone || 'Missing'}</td>}
+                        <td>{last.get(m.id) ? displayDate(last.get(m.id)!, true) : '—'}</td>
+                        <td>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            onClick={() => open({ type: 'member', member: m })}
+                          >
+                            View profile
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          />
+        )}
       </section>
     </>
   )
@@ -342,6 +352,9 @@ export function CardDialog({ member }: { member: Member }) {
   const publicId = membershipId(member)
   const name = nameWithMiddle(member)
   const photo = usePortrait(member.id, !!branding?.cardPhoto)
+  const trackPrint = admin && isRegistered(member)
+  const printedAt = data.cardPrints?.[member.id]
+  const [review, setReview] = useState<ReturnType<typeof printEntry>>()
   const [token, setToken] = useState(''),
     [error, setError] = useState(''),
     [saving, setSaving] = useState(false),
@@ -404,41 +417,62 @@ export function CardDialog({ member }: { member: Member }) {
           </div>
           {branding?.cardNote && <div className="card-note">{branding.cardNote}</div>}
         </div>
-        <div className="actions">
-          <Button disabled={!token || photo.loading || photo.error || saving} onClick={save}>
-            <Download />
-            {saving ? 'Preparing…' : 'Save card'}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!token || photo.loading || photo.error}
-            onClick={() => window.print()}
-          >
-            <Printer />
-            Print card
-          </Button>
-          <Button
-            disabled={!token}
-            variant="outline"
-            onClick={() =>
-              ref.current &&
-              download(
-                publicId + '-qr.svg',
-                new XMLSerializer().serializeToString(ref.current),
-                'image/svg+xml',
-              )
-            }
-          >
-            <Download />
-            Save QR
-          </Button>
-          {admin && (
-            <Button disabled={saving} variant="ghost" onClick={() => setReplace(!replace)}>
-              <Replace />
-              Replace card
-            </Button>
-          )}
-        </div>
+        {review ? (
+          <PrintConfirmation
+            cards={[review]}
+            onCancel={() => setReview(undefined)}
+            onConfirmed={() => setReview(undefined)}
+          />
+        ) : (
+          <>
+            {trackPrint && printedAt && (
+              <p className="callout">
+                Last print confirmed {cardTime(printedAt)}. Printing again creates another copy.
+              </p>
+            )}
+            <div className="actions">
+              <Button disabled={!token || photo.loading || photo.error || saving} onClick={save}>
+                <Download />
+                {saving ? 'Preparing…' : 'Save card'}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!token || photo.loading || photo.error}
+                onClick={() => {
+                  window.print()
+                  if (trackPrint) {
+                    setReplace(false)
+                    setReview(printEntry(member, data))
+                  }
+                }}
+              >
+                <Printer />
+                Print card
+              </Button>
+              <Button
+                disabled={!token}
+                variant="outline"
+                onClick={() =>
+                  ref.current &&
+                  download(
+                    publicId + '-qr.svg',
+                    new XMLSerializer().serializeToString(ref.current),
+                    'image/svg+xml',
+                  )
+                }
+              >
+                <Download />
+                Save QR
+              </Button>
+              {admin && (
+                <Button disabled={saving} variant="ghost" onClick={() => setReplace(!replace)}>
+                  <Replace />
+                  Replace card
+                </Button>
+              )}
+            </div>
+          </>
+        )}
         {replace && (
           <div className="callout warning">
             The current QR code will stop working. Refresh offline stations when they reconnect.
@@ -481,7 +515,7 @@ export function MergeDialog({ member }: { member: Member }) {
         <p>
           Keep{' '}
           <b>
-            {fullName(member)} · {membershipId(member)}
+            {nameWithMiddle(member)} · {membershipId(member)}
           </b>{' '}
           and its profile details. Attendance and follow-ups will move here. The duplicate profile and
           its card will be retired. Its photo will be removed.
@@ -494,7 +528,7 @@ export function MergeDialog({ member }: { member: Member }) {
               .filter((m) => m.id !== member.id)
               .map((m) => (
                 <option key={m.id} value={m.id}>
-                  {fullName(m)} · {membershipId(m)}
+                  {nameWithMiddle(m)} · {membershipId(m)}
                 </option>
               ))}
           </select>

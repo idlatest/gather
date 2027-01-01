@@ -1,7 +1,9 @@
 import { hasUnit, isEnabled, unitNameKey, unitNames } from '../../shared/organization'
+import { scheduledImport } from '../../shared/history-import'
 import { orgKinds, type Bootstrap, type CheckIn, type Member, type Service } from '../../shared/types'
 import { displayTime, eligible, fullName, nameWithMiddle, today } from './analytics'
 import { ageBand } from './participation'
+import { arrivalTimes } from './report-charts'
 
 export const canReport = (data: Bootstrap) =>
   ['system', 'admin', 'pastor', 'leader'].includes(data.user.role)
@@ -112,8 +114,7 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
       committees: leader || committees.length ? committees : ['Unassigned'],
       status: !record ? missing : visitor ? 'Visitor' : 'Present',
       time: record
-        ? displayTime(record.at) +
-          (record.station === 'CSV import · scheduled time' ? ' (scheduled)' : '')
+        ? displayTime(record.at) + (record.station === scheduledImport ? ' (scheduled)' : '')
         : '',
       method: record?.method ?? '',
     })
@@ -176,6 +177,10 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
     notes,
     unavailable,
     total,
+    arrivals: arrivalTimes(
+      service.date,
+      attendees.map((m) => records.get(m.id)!),
+    ),
     members: total - visitors,
     visitors,
     missing,

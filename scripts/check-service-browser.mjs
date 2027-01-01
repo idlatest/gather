@@ -43,10 +43,31 @@ export async function checkServiceReport(page, data) {
   await report.getByRole('heading', { name: service.name }).first().waitFor()
   assert.equal(new URL(page.url()).hash, '#reports/service/' + service.id)
   assert.equal(await page.getByLabel('Report service').inputValue(), service.id)
+  const times = report.getByRole('figure', { name: 'Check-ins by time' })
+  const mix = report.getByRole('figure', { name: 'Members and visitors present' })
+  assert(
+    await times
+      .locator('.report-rule span')
+      .evaluateAll(
+        (labels) =>
+          labels.length > 0 &&
+          labels.every(
+            (label) => label.clientHeight <= parseFloat(getComputedStyle(label).lineHeight) + 1,
+          ),
+      ),
+    'An arrival chart axis label wraps across lines',
+  )
+  assert((await times.getByRole('button', { name: /Peak/ }).count()) > 0)
+  const first = times.getByRole('button').first()
+  await first.click()
+  assert.equal(await first.getAttribute('aria-pressed'), 'true')
+  assert.equal(await times.locator('figcaption').innerText(), await first.getAttribute('aria-label'))
+  const originalMix = await mix.innerText()
   await page.getByLabel('Register status').selectOption('present')
   const search = page.getByLabel('Search register')
   await search.fill(present[0].publicId)
   await report.getByText(present[0].publicId, { exact: true }).first().waitFor()
+  assert.equal(await mix.innerText(), originalMix, 'Register search changed the service summary')
   await search.clear()
   await page.setViewportSize({ width: 340, height: 780 })
   assert(
@@ -84,6 +105,10 @@ export async function checkServiceReport(page, data) {
   assert.doesNotMatch(summary, /Membership number|COC-[2-9]{4}-/)
   await page.emulateMedia({ media: 'print' })
   assert.equal(await report.locator('table').count(), 0)
+  assert(
+    (await times.isVisible()) && (await mix.isVisible()),
+    'Summary printout omitted the service charts',
+  )
   await page.emulateMedia({ media: 'screen' })
   console.log('Service selection, mobile layout, filtered CSV, Excel and multi-page PDF passed.')
 }

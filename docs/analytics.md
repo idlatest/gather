@@ -8,9 +8,11 @@ Open **Services → Past services → View report** or choose **Reports → Serv
 
 The summary counts each confirmed attendee once, including visitors. The register separates members present, visitors and members with no recorded check-in. Use the status, zone and committee filters or search by name or membership number. Select **Summary only** to exclude the register from all exports.
 
+**Who attended** shows the member and visitor shares. **Check-in times** highlights the busiest interval in WAT. Select a bar to read its time range and count. Interval lengths adapt to the spread of arrivals. Corrections and imports that use the scheduled time still count towards attendance, but Gather excludes them from the arrival chart.
+
 - **Export Excel** creates a workbook with a summary, the filtered register and available breakdowns.
 - **Export CSV** downloads the same sections in one file.
-- **Print or save PDF** includes every matching entry across pages. Choose **Save as PDF** in the print dialog.
+- **Print or save PDF** includes the charts and every matching entry across pages. Choose **Save as PDF** in the print dialog.
 
 Filters change the register. Totals and breakdowns still cover the service within your access scope. Administrators can see full names and aggregate age and gender counts. Pastors see the profile fields available to their role. Unit leaders see only their assigned people. Protect files containing member details.
 
@@ -19,6 +21,8 @@ Filters change the register. Totals and breakdowns still cover the service withi
 ## Compare participation
 
 Choose 7, 30, 90 or 365 days and a service type. **Ending** defaults to yesterday. Selecting today includes partial results. The previous period has the same number of days. Check how many services have attendance in each period before interpreting a change.
+
+**Check-ins over time** compares matching intervals in the selected and preceding periods. The date under each pair marks the start of the selected interval. Select a pair to see both date ranges, check-ins and service coverage. A dash means no confirmed attendance data for that interval. Check for unsynced registers before drawing conclusions.
 
 A person attending two services produces two check-ins. Member participation counts that person once. The denominator includes currently eligible members registered by the end date. Leave, transfers, exits and visitors are excluded. Historical comparisons use current statuses and unit assignments. Administrators can also group by age.
 

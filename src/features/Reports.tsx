@@ -1,6 +1,8 @@
 import { isEnabled } from '../../shared/organization'
 import { labels, unitKinds } from './organization/directory'
 import { participationBreakdown } from '../lib/participation'
+import { compareCheckIns } from '../lib/report-charts'
+import { CheckInComparison } from './insights/ReportCharts'
 import { needsAcknowledgement } from '../../shared/care'
 import { useIntelligence } from '../lib/use-intelligence'
 import {
@@ -281,6 +283,11 @@ function Participation() {
             </div>
           ))}
         </div>
+        <CheckInComparison
+          key={start + type + period}
+          days={period}
+          series={compareCheckIns(start, period, services, stats.confirmedByEvent)}
+        />
       </section>
       <section className="surface">
         <PanelTitle title="Member participation">

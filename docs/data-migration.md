@@ -51,8 +51,27 @@ Choose **Review columns** to inspect suggested matches. For example, `Member No.
 Keep old IDs unique across all batches. Matching is case-sensitive and trims outer spaces. Duplicate IDs block every affected row in the current file. Use at most 120 characters without controls or leading `=`, `+`, `-`, `@` or apostrophe. Gather assigns a new ID when it saves a profile. The browser retains the old ID only for review and reporting.
 
 - Compare the preview count with the source. Row numbers include the header and blank rows. Rows with a missing phone, similar name or missing ID in a partly populated ID column are unchecked. Verify each flagged person before selecting them.
-- Matching names, primary phone numbers or emails block the row. Review the matching ID or earlier row with the data administrator. Correct errors at the source. Use the authorized merge process only after confirming two existing records identify the same person.
-- When distinct people share a phone or name, register the second person individually. An administrator must confirm the difference and document the exception for the audit log. Email addresses must be unique when supplied.
+
+## Review possible duplicates
+
+Gather compares each row with existing profiles and earlier eligible rows. It lists matching IDs or row numbers, the fields involved and a confidence level. Review the strongest match first. Registration and profile edits use the same rules.
+
+| Confidence | Evidence                                                                                                               | Action                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Very high  | Same email, or all three names plus birth date and primary phone                                                       | Use the existing profile or correct the details. Even an administrator cannot override this match.                  |
+| High       | Matching or similar first name and surname, plus the same birth date or primary phone                                  | Check both profiles. Register distinct people individually and document the exception.                              |
+| Medium     | Shared primary phone, or matching first name and surname without stronger evidence                                     | Check for a shared household number or namesakes. Register distinct people individually and document the exception. |
+| Low        | One spelling difference, or the same first name and surname with both different middle names and different birth dates | Check the notice. Select the row manually if correct.                                                               |
+
+The comparison ignores accents, punctuation, case and reversed first and last names. Nigerian numbers beginning with `+234` and `0` can match. Missing values never count as matching evidence. A shared surname alone is insufficient.
+
+Medium and high matches block CSV import for the affected row. In individual registration, an administrator can confirm distinct people and enter a reason of at least eight characters. Gather records the decision in the activity log. Profiles are never merged automatically.
+
+## Review existing profiles
+
+In **Members**, choose **Possible duplicates** from the status filter. Administrators see the strongest match for each profile at medium confidence or higher. Search by name or card number to see the linked profile even if it falls outside the search. Previously approved exceptions can still appear, including relatives who share a phone.
+
+Open both profiles and verify the details with the individuals. If both records belong to one person, open the profile to keep, choose **Merge duplicate** and verify the other card number before confirming. Gather moves attendance and follow-ups to the retained record and retires the other card.
 
 ## Save and reconcile
 

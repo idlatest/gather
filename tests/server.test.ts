@@ -146,6 +146,44 @@ test('shared phones or names need a reviewed exception and never bypass the uniq
   )
 })
 
+test('confidence checks enforce identity conflicts on registration and edits without exposing details', async (t) => {
+  const { admin, login } = await fixture(t)
+  const original = { ...registration, middleName: 'James', dob: '1985-02-09' }
+  const first = await admin.post('members', original)
+  const duplicateOverrideReason = 'Checked both signed declarations'
+  const namesake = { ...registration, middleName: 'Peter', dob: '1983-03-10', phone: '08032105678' }
+  const second = await admin.post('members', namesake)
+  const blocked = await admin.post(
+    'members',
+    { ...original, phone: '+2348039876543', duplicateOverrideReason },
+    409,
+  )
+  assert.match(blocked.error, /Very high confidence.*All three names/)
+  assert.ok(blocked.error.includes(first.publicId))
+  await admin.patch(
+    'members/' + second.id,
+    { ...original, reason: 'Updated details', duplicateOverrideReason },
+    409,
+  )
+  const typo = { ...original, firstName: 'Tossin', phone: '07000011122' }
+  const conflict = await admin.post('members', typo, 409)
+  assert.match(conflict.error, /High confidence.*Similar name.*date of birth/)
+  const saved = await admin.post('members', { ...typo, duplicateOverrideReason })
+  const reviewed = (await admin.snapshot()).audit.filter((e) => e.action === 'Duplicate match reviewed')
+  assert.equal(reviewed.length, 1)
+  assert.match(reviewed[0].detail, /High confidence/)
+  assert.ok(reviewed[0].detail.includes(saved.id))
+  assert.doesNotMatch(reviewed[0].detail, /1985|07000011122|James/)
+  const self = await login('member')
+  const { id, publicId, qrHash, ...profile } = (await self.snapshot()).members[0]!
+  const privateError = await self.patch(
+    'members/' + id,
+    { ...profile, phone: original.phone, reason: 'Changed number' },
+    409,
+  )
+  assert.equal(privateError.error, 'Contact an administrator to check for duplicates')
+})
+
 test('consent, normalization, member edits and self-service authorization', async (t) => {
   const { admin, login } = await fixture(t)
   await admin.post('members', { ...registration, consent: false }, 400)

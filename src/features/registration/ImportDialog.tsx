@@ -231,6 +231,12 @@ export function ImportDialog({ members, orgSettings, onImport, onClose }: Props)
                   ? 'Save the reconciliation CSV before closing. It links source rows and legacy IDs to new member IDs.'
                   : 'Check warnings before selecting a row. Correct errors in the original file. The reconciliation CSV shows row numbers, IDs and review notes.'}
               </p>
+              {rows.some((r) => r.errors.some((error) => error.startsWith('Possible duplicate'))) && (
+                <p className="reg-info">
+                  Resolve very high confidence matches in the directory. For medium or high confidence
+                  matches, register distinct people individually to document the exception.
+                </p>
+              )}
               <button
                 type="button"
                 className="reg-report"
@@ -253,7 +259,8 @@ export function ImportDialog({ members, orgSettings, onImport, onClose }: Props)
                         />
                         <span>
                           <strong>
-                            {row} · {data.firstName} {data.surname}
+                            {row} ·{' '}
+                            {[data.firstName, data.middleName, data.surname].filter(Boolean).join(' ')}
                           </strong>
                           {(legacyId || memberId) && (
                             <small className="reg-identity">

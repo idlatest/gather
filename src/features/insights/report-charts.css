@@ -1,0 +1,231 @@
+.checkin-comparison,
+.service-charts {
+  --report-primary: #158164;
+  --report-secondary: #577bb4;
+  border-top: 1px solid var(--edge);
+  padding: 18px var(--inset, 24px);
+  font-variant-numeric: tabular-nums;
+  break-inside: avoid;
+  print-color-adjust: exact;
+}
+.checkin-comparison > div,
+.report-columns figcaption,
+.report-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.checkin-comparison > div {
+  justify-content: space-between;
+}
+.checkin-comparison p {
+  margin-top: 12px;
+  color: #536761;
+}
+.report-key,
+.report-columns figcaption,
+.service-split {
+  color: #425852;
+  font-size: 12px;
+}
+.report-key span::before,
+.report-columns figcaption span::before,
+.service-split span::before {
+  content: '';
+  display: inline-block;
+  margin-right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--report-primary);
+}
+.report-key span + span::before,
+.report-columns figcaption span + span::before,
+.service-split span + span::before {
+  background: var(--report-secondary);
+}
+.report-columns {
+  container-type: inline-size;
+}
+.report-plot {
+  display: flex;
+  position: relative;
+  height: 155px;
+  margin: 24px 10px 38px 44px;
+}
+.report-rule {
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px dashed var(--edge);
+  pointer-events: none;
+}
+.report-rule:first-child {
+  border-bottom-style: solid;
+}
+.report-rule span {
+  position: absolute;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+  color: #5a7068;
+}
+.report-plot button {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4%;
+  position: relative;
+  border-radius: 6px 6px 0 0;
+}
+.report-plot button[aria-pressed='true'] {
+  background: #1381610e;
+}
+.report-plot button small {
+  color: #536761;
+  position: absolute;
+  top: calc(100% + 7px);
+  white-space: nowrap;
+  font-size: 11px;
+}
+.report-plot button[aria-pressed='true'] small {
+  color: var(--green);
+  font-weight: 680;
+}
+.report-now,
+.report-before {
+  width: min(35%, 35px);
+  background: var(--report-primary);
+  border-radius: 4px 4px 0 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  color: #647972;
+}
+.report-before,
+.checkin-comparison :is(.report-key, figcaption) span + span::before {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 4px, #ffffff55 4px 6px), var(--report-secondary);
+}
+.report-now i,
+.report-before i {
+  font-style: normal;
+}
+.report-columns figcaption {
+  color: #34564c;
+  font-weight: 530;
+}
+.service-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(268px, 1fr);
+  gap: 26px;
+}
+.service-charts .report-plot {
+  height: 125px;
+}
+.service-charts .report-now {
+  width: min(64%, 50px);
+  position: relative;
+}
+.service-charts .report-now b {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  white-space: nowrap;
+  color: var(--pine);
+  font-size: 11px;
+}
+.service-charts > figure {
+  border-left: 1px solid var(--edge);
+  padding-left: 24px;
+}
+.service-mix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(16px, 2vw, 32px);
+  padding-top: 20px;
+}
+.service-mix > div:first-child {
+  width: min(52%, 159px);
+  aspect-ratio: 1;
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+}
+.service-mix svg {
+  width: 100%;
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.service-mix strong {
+  font-size: clamp(18px, 1.65vw, 25px);
+  letter-spacing: -0.04em;
+  color: var(--pine);
+}
+.service-split {
+  display: grid;
+  gap: 12px;
+}
+.service-split b {
+  display: block;
+  color: #192627;
+  font-size: 13px;
+  padding-left: 16px;
+}
+@container (width < 610px) {
+  .report-plot:has(button:nth-of-type(8)) button:nth-of-type(even) small {
+    display: none;
+  }
+}
+@container (width < 375px) {
+  .report-plot:has(button:nth-of-type(7)) .report-now b {
+    display: none;
+  }
+  .report-plot button:nth-of-type(even) small {
+    display: none;
+  }
+  .report-plot:has(button:nth-of-type(9)) button:not(:nth-of-type(3n + 1)) small {
+    display: none;
+  }
+  .report-plot:has(button:nth-of-type(9)) button:nth-of-type(3n + 1) small {
+    display: block;
+  }
+}
+@media screen and (max-width: 815px) {
+  .checkin-comparison {
+    --inset: 16px;
+  }
+  .service-charts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .service-charts > figure {
+    border-left: 0;
+    border-top: 1px solid var(--edge);
+    padding: 12px 0 0;
+  }
+  .service-mix {
+    padding-top: 8px;
+  }
+  .service-mix > div:first-child {
+    width: min(45%, 120px);
+  }
+}
+@media print {
+  .service-charts {
+    gap: 14px;
+    padding-block: 12px;
+  }
+  .service-charts .report-plot {
+    height: 96px;
+    margin-block: 22px 30px;
+  }
+  .service-mix > div:first-child {
+    width: 126px;
+  }
+}

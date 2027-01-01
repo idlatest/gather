@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Download, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react'
 import { Button, Empty, Paginated, SearchBox, useChurch } from '../../components/common'
 import { csv, displayDate, download, eventOrder, today } from '../../lib/analytics'
+import { ServiceCharts } from './ReportCharts'
 import {
   canReport,
   filterRegister,
@@ -228,6 +229,7 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
         </div>
       </div>
       <p className="service-notes">{report.notes.join(' ')}</p>
+      <ServiceCharts report={report} />
       {!!breakdowns.length && (
         <section className="service-breakdowns">
           <h3>Attendance breakdown</h3>

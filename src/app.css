@@ -803,6 +803,23 @@ td small,
   overflow-wrap: anywhere;
   min-width: 180px;
 }
+.duplicate-review > .callout {
+  margin: 0 20px 16px;
+}
+.duplicate-review article {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.duplicate-review article p {
+  font-size: 13px;
+  margin-top: 5px;
+  color: #51625f;
+}
 .person,
 .list-line {
   gap: 11px;

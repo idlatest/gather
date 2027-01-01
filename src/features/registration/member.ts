@@ -146,12 +146,4 @@ export function textLimit(key: keyof MemberInput) {
   return 120
 }
 
-// A one-letter change is a review hint only. Never merge or update a record on this basis.
-export function similarName(first: string, second: string) {
-  if (first === second || first.length < 7 || Math.abs(first.length - second.length) > 1) return false
-  let i = 0
-  while (first[i] === second[i] && i < first.length) i++
-  if (first.length === second.length) return first.slice(i + 1) === second.slice(i + 1)
-  if (first.length > second.length) return first.slice(i + 1) === second.slice(i)
-  return first.slice(i) === second.slice(i + 1)
-}
+export { similarName } from '../../../shared/dedup'

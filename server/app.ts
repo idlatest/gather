@@ -10,7 +10,7 @@ import {
 import { startDelivery } from './delivery'
 import { ensureReports, intelligenceReport, listReports, regenerateReport } from './leadership'
 import { pulse, currentDesk, configureDesk, deskId, listDesks } from './stations'
-import { batchCards } from './bulk-cards'
+import { batchCards, cardPrintSnapshot, confirmCards } from './bulk-cards'
 import { createSchedule, cancelSchedule, reschedule } from './schedules'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { gzip } from 'node:zlib'
@@ -386,9 +386,10 @@ export async function createApp(
       if (!demo) await audit(sql, user, 'Records accessed', user.role)
       const data = await bootstrap(sql, user, await users(sql), demo, claims.expiresAt)
       const extra = await mediaSnapshot(sql, user, data.members)
+      const printing = isAdmin(user) ? await cardPrintSnapshot(sql, data.members) : undefined
       const units = isAdmin(user) ? await listUnits(sql) : undefined
       const orgSettings = await readOrgSettings(sql)
-      return { tag, data: { ...data, ...extra, units, orgSettings, desk, workspace: info } }
+      return { tag, data: { ...data, ...extra, ...printing, units, orgSettings, desk, workspace: info } }
     }, !demo)
     reply.header('Vary', 'Accept-Encoding').header('ETag', result.tag)
     if (!result.data) return reply.code(304).send()
@@ -533,6 +534,7 @@ export async function createApp(
     merge(sql, user, pathId(req), req.body, await users(sql)),
   )
   operation('POST', 'cards/batch', [], (sql, user, req) => batchCards(sql, user, secret, req.body))
+  operation('POST', 'cards/confirm', [], (sql, user, req) => confirmCards(sql, user, req.body))
   operation('POST', 'schedules', [], (sql, user, req) => createSchedule(sql, user, req.body))
   operation('POST', 'events/:id/cancel', [], (sql, user, req) =>
     cancelSchedule(sql, user, pathId(req), req.body),
