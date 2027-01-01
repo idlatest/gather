@@ -1,218 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  Edit3,
-  Printer,
-  QrCode,
-  Replace,
-  Upload,
-  UserPlus,
-  UserRoundPlus,
-  Download,
-  Combine,
-} from 'lucide-react'
+import { Edit3, Printer, QrCode, Replace, Download, Combine } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { departed, type Member } from '../../shared/types'
 import { isEnabled, unitNames } from '../../shared/organization'
-import {
-  AssignmentFilters,
-  matchesUnits,
-  unitSummary,
-  unitLabel,
-  memberUnits,
-  type UnitFilters,
-} from './registration/UnitFilters'
+import { unitLabel, memberUnits } from './registration/UnitFilters'
 import { MemberHistory } from './milestones'
-import { DuplicateReview } from './DuplicateReview'
 import { Portrait, usePortrait } from './branding/Portrait'
 import { PhotoEditor } from './branding/PhotoEditor'
 import { saveCard } from './branding/saveCard'
-import { BulkCards } from './branding/BulkCards'
 import { cardTime, printEntry } from './branding/card-printing'
 import { PrintConfirmation } from './branding/PrintConfirmation'
-import {
-  Avatar,
-  Button,
-  Dialog,
-  Empty,
-  PageTitle,
-  Paginated,
-  Person,
-  SearchBox,
-  useChurch,
-} from '../components/common'
+import { Avatar, Button, Dialog, Empty, Paginated, Person, useChurch } from '../components/common'
 import { api, message } from '../lib/api'
 import {
   displayDate,
   download,
   fullName,
   isRegistered,
-  memberMatches,
   membershipId,
   nameWithMiddle,
 } from '../lib/analytics'
 
-export function Directory({ visitors }: { visitors: boolean }) {
-  const { data, admin, open, stats } = useChurch()
-  const [printing, setPrinting] = useState(false)
-  const [query, setQuery] = useState(''),
-    [filter, setFilter] = useState(visitors ? 'Visitors' : 'All people'),
-    [groups, setGroups] = useState<UnitFilters>({})
-  const reviewing = admin && filter === 'Possible duplicates'
-  const members = data.members
-    .filter(
-      (m) =>
-        memberMatches(m, query) &&
-        matchesUnits(m, groups, data.orgSettings) &&
-        (reviewing ||
-          filter === 'All people' ||
-          (filter === 'Visitors'
-            ? m.status === 'Visitor'
-            : filter === 'Incomplete'
-              ? !m.phone
-              : filter === 'Members'
-                ? m.status !== 'Visitor'
-                : m.status === filter)),
-    )
-    .sort(
-      (a, b) =>
-        b.registrationDate.localeCompare(a.registrationDate) || a.firstName.localeCompare(b.firstName),
-    )
-  const last = new Map<string, string>()
-  for (const r of data.attendance) {
-    const date = stats.eventById.get(r.eventId)?.date
-    if (date && date > (last.get(r.memberId) || '')) last.set(r.memberId, date)
-  }
-  return (
-    <>
-      <PageTitle
-        title="Members"
-        subtitle={stats.members.length + ' registered members · ' + stats.visitors.length + ' visitors'}
-      >
-        {admin && (
-          <>
-            <Button variant="outline" disabled={!stats.members.length} onClick={() => setPrinting(true)}>
-              <Printer />
-              Print cards
-            </Button>
-            <Button variant="outline" onClick={() => open({ type: 'import' })}>
-              <Upload />
-              Import CSV
-            </Button>
-            <Button variant="outline" onClick={() => open({ type: 'visitor' })}>
-              <UserRoundPlus />
-              Add visitor
-            </Button>
-            <Button onClick={() => open({ type: 'new' })}>
-              <UserPlus />
-              Add member
-            </Button>
-          </>
-        )}
-      </PageTitle>
-      {admin && printing && (
-        <BulkCards query={query} groups={groups} filter={filter} onClose={() => setPrinting(false)} />
-      )}
-      <section className="surface">
-        <div className="toolbar member-filters">
-          <SearchBox value={query} onChange={setQuery} placeholder="Search by name, ID or phone…" />
-          <select
-            value={filter}
-            aria-label="Filter by status"
-            onChange={(e) => setFilter(e.target.value)}
-          >
-            {[
-              'All people',
-              'Members',
-              'Visitors',
-              'New Member',
-              'Active Member',
-              'Student',
-              'On Leave',
-              'Transferred',
-              'Exited',
-              ...(admin ? ['Incomplete', 'Possible duplicates'] : []),
-            ].map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
-          <AssignmentFilters
-            members={data.members}
-            settings={data.orgSettings}
-            filters={groups}
-            onChange={setGroups}
-          />
-        </div>
-        {filter === 'Incomplete' && (
-          <p className="callout">Missing phone number. Check with the person before adding details.</p>
-        )}
-        {reviewing ? (
-          <DuplicateReview filters={JSON.stringify([query, groups])} members={members} />
-        ) : (
-          <Paginated
-            key={JSON.stringify([query, filter, groups])}
-            items={members}
-            render={(slice) => (
-              <div className="scroll-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Member</th>
-                      <th>Status</th>
-                      <th>Assignments</th>
-                      {admin && <th>Phone</th>}
-                      <th>Last attended</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {slice.map((m) => (
-                      <tr key={m.id}>
-                        <td>
-                          <Person member={m} showMiddleName />
-                        </td>
-                        <td>
-                          <span
-                            className={
-                              'badge ' +
-                              (m.status === 'Active Member'
-                                ? 'green'
-                                : m.status === 'Visitor'
-                                  ? 'purple'
-                                  : 'grey')
-                            }
-                          >
-                            {m.status}
-                          </span>
-                        </td>
-                        <td className="wrap-text">{unitSummary(m, data.orgSettings) || '—'}</td>
-                        {admin && <td>{m.phone || 'Missing'}</td>}
-                        <td>{last.get(m.id) ? displayDate(last.get(m.id)!, true) : '—'}</td>
-                        <td>
-                          <Button
-                            variant="link"
-                            size="sm"
-                            onClick={() => open({ type: 'member', member: m })}
-                          >
-                            View profile
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          />
-        )}
-      </section>
-    </>
-  )
-}
+import { CardDistribution } from './branding/CardDistribution'
+import { AttendanceExpectation } from './directory/AttendanceExpectation'
+import { AttendanceCalendar } from './directory/Activity'
+import { logExport } from '../lib/export-audit'
+
+export { Directory } from './directory/Directory'
 
 export function MemberProfile({ member: m }: { member: Member }) {
-  const { data, admin, open, stats, manageCare, station } = useChurch()
+  const { data, admin, open, stats, manageCare, station, notify } = useChurch()
   const self = data.user.role === 'member',
-    edit = admin || self
+    personal = admin || self,
+    edit = admin || (self && !data.directEditsDisabled)
   const family = m.household
     ? data.members.filter((p) => p.id !== m.id && p.household === m.household)
     : []
@@ -261,7 +81,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
             Edit profile
           </Button>
         )}
-        {edit && !departed(m) && (
+        {personal && !departed(m) && (
           <Button size="sm" onClick={() => open({ type: 'card', member: m })}>
             <QrCode />
             Membership card
@@ -274,6 +94,12 @@ export function MemberProfile({ member: m }: { member: Member }) {
         )}
         {edit && <PhotoEditor key={m.id} id={m.id} />}
       </div>
+      {admin && isRegistered(m) && (
+        <>
+          <CardDistribution member={m} />
+          <AttendanceExpectation member={m} />
+        </>
+      )}
       <dl className="details">
         {info.map(([label, value]) =>
           value ? (
@@ -284,7 +110,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
           ) : null,
         )}
       </dl>
-      {edit && <MemberHistory member={m} />}
+      {personal && <MemberHistory key={m.id} member={m} />}
       {family.length > 0 && (
         <div>
           <h3>Household members</h3>
@@ -300,6 +126,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
           <h3>
             {station.online ? 'Attendance history' : 'Today’s attendance'} · {records.length}
           </h3>
+          {station.online && <AttendanceCalendar key={m.id} memberId={m.id} />}
           <Paginated
             limit={4}
             items={records}
@@ -321,7 +148,7 @@ export function MemberProfile({ member: m }: { member: Member }) {
           />
         </div>
       )}
-      {edit && (
+      {personal && (
         <div className="actions">
           {admin && (
             <Button size="sm" variant="ghost" onClick={() => open({ type: 'merge', member: m })}>
@@ -332,7 +159,13 @@ export function MemberProfile({ member: m }: { member: Member }) {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => {
+            onClick={async () => {
+              try {
+                await logExport('Member profile', 'JSON', 1)
+              } catch (err) {
+                notify(message(err))
+                return
+              }
               const { qrHash, publicId, ...profile } = m
               const id = membershipId(m)
               download(id + '.json', JSON.stringify({ ...profile, id }, null, 2), 'application/json')

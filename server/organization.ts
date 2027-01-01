@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { assignmentIssue, batchLimit } from '../shared/bulk-assignments'
 import {
   maxAssignments,
   unitNameKey,
@@ -434,20 +435,62 @@ export async function changeUnit(sql: Query, user: User, id: string, body: unkno
   return updated
 }
 
+const memberVersion = z
+  .object({
+    memberId: z.string().min(1).max(120),
+    profileVersion: nextVersion.optional(),
+  })
+  .strict()
+const reasonForAssignment = z.string().trim().min(1).max(500)
+const assignmentInput = memberVersion.extend({
+  action: z.enum(['assign', 'remove']),
+  reason: reasonForAssignment,
+  relationship: name.optional(),
+})
 export async function assignMember(sql: Query, user: User, id: string, body: unknown) {
-  const input = z
-    .object({
-      action: z.enum(['assign', 'remove']),
-      memberId: z.string().min(1).max(120),
-      profileVersion: nextVersion.optional(),
-      reason: z.string().trim().min(1).max(500),
-      relationship: name.optional(),
-    })
-    .strict()
-    .parse(body)
+  const input = assignmentInput.parse(body)
   const units = await listUnits(sql)
   const unit = selected(units, id)
+  return applyAssignment(sql, user, unit, units, input)
+}
+
+const batchInput = z
+  .object({
+    version: nextVersion,
+    members: z.array(memberVersion).min(1).max(batchLimit),
+    reason: reasonForAssignment,
+  })
+  .strict()
+
+// The API wraps this entire batch in one writer transaction. Any stale
+// profile, ineligible assignment or audit failure rolls back every change.
+export async function assignMembers(sql: Query, user: User, id: string, body: unknown) {
+  const { version, members, reason } = batchInput.parse(body)
+  ensure(
+    new Set(members.map((m) => m.memberId)).size === members.length,
+    'Select each member only once.',
+  )
+  const units = await listUnits(sql)
+  const unit = selected(units, id, version)
+  for (const m of members) {
+    await applyAssignment(sql, user, unit, units, { ...m, action: 'assign', reason }, true)
+  }
+  return { assigned: members.length }
+}
+
+async function applyAssignment(
+  sql: Query,
+  user: User,
+  unit: OrgUnit,
+  units: OrgUnit[],
+  input: z.infer<typeof assignmentInput>,
+  batch = false,
+) {
   const { profile } = await lookupMember(sql, input.memberId)
+  if (batch) {
+    const issue = assignmentIssue(profile, unit, units)
+    ensure(!issue, (issue || 'Assignment changed') + '. Refresh and review the selection.', 409)
+  }
   ensure(
     input.profileVersion === profile.profileVersion,
     'This profile changed. Refresh and review it again.',

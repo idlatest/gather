@@ -90,6 +90,22 @@ test('station stores only the check-in roster, with encrypted QR proofs and a no
   db.close()
 })
 
+test('a closed register blocks fresh scans offline but preserves earlier queued scans for review', async () => {
+  const data = sample('closed')
+  await saveStation(data)
+  const pending = await recordCheckIn('closed', 'A', member)
+  data.events[0].register = {
+    status: 'closed',
+    version: 2,
+    counts: { physical: 12, anonymous: 3, unregisteredVisitors: 2 },
+  }
+  await saveStation(data)
+  assert.deepEqual((await restoreStation())!.events[0].register, { status: 'closed' })
+  await assert.rejects(recordCheckIn('closed', 'A', { token }), /Register closed/)
+  assert.deepEqual(await pendingCheckIns('closed'), [pending])
+  assert.equal((await recordCheckIn('closed', 'B', member)).eventId, 'B')
+})
+
 test('concurrent scans and manual check-ins share one slot per person per service', async () => {
   const id = 'race'
   await saveStation(sample(id))

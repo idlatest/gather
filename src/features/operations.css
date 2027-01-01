@@ -1,0 +1,51 @@
+.ops-section {
+  border: 1px solid var(--edge);
+  padding: 12px 16px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  margin-block: 12px;
+}
+.ops-section summary {
+  font-weight: 610;
+  color: var(--green);
+  cursor: pointer;
+}
+.ops-section[open] > :not(summary) {
+  margin-top: 12px;
+}
+.ops-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.ops-controls label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  min-width: 0;
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 10px;
+}
+.ops-grid > button,
+.ops-grid > div {
+  border: 1px solid var(--edge);
+  padding: 12px;
+  border-radius: 12px;
+  text-align: left;
+}
+.ops-grid strong {
+  font-size: 22px;
+  color: var(--green);
+}
+.ops-grid button:hover,
+.ops-grid button[aria-pressed='true'] {
+  background: #e8f5ef;
+  border-color: var(--green);
+}
+.ops-section .actions {
+  flex-wrap: wrap;
+}

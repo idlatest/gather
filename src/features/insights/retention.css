@@ -24,6 +24,9 @@
 .return-rate {
   padding: 20px 23px;
 }
+.retention-panel .view-people {
+  color: var(--return-color);
+}
 .return-rate + .return-rate {
   border-left: 1px solid var(--edge);
 }
@@ -70,7 +73,7 @@
 .return-months li {
   display: grid;
   align-items: center;
-  grid-template-columns: 76px minmax(70px, 1fr) 50px minmax(185px, 25%);
+  grid-template-columns: 96px minmax(70px, 1fr) 50px minmax(185px, 25%);
   gap: 16px;
   padding: 13px 23px;
   border-top: 1px solid var(--edge);
@@ -116,7 +119,7 @@
     padding-inline: 16px;
   }
   .return-months li {
-    grid-template-columns: 70px minmax(0, 1fr) 44px;
+    grid-template-columns: 92px minmax(0, 1fr) 44px;
     gap: 8px;
   }
   .return-months li > div {

@@ -1,3 +1,5 @@
+import { accessPolicy, recordedAdult } from './access-policy'
+import { serviceForDesk } from '../shared/schedules'
 import { hasUnit } from '../shared/organization'
 import { departed } from '../shared/types'
 import { canContact } from '../shared/care'
@@ -135,12 +137,14 @@ function visibleProfile(m: Member, user: User, allowed: boolean): Member {
       registrationType,
       registrationDate,
       status,
+      ...(m.attendanceExpectation && { attendanceExpectation: m.attendanceExpectation }),
       ...(hasUnit(m, 'department', user.unit) ? { department: user.unit } : { fellowship: user.unit }),
     }
   }
   if (user.role === 'pastor')
     return {
       ...basic,
+      ...(m.attendanceExpectation && { attendanceExpectation: m.attendanceExpectation }),
       ...(m.additionalDepartments?.length && { additionalDepartments: m.additionalDepartments }),
       ...(m.additionalCommittees?.length && { additionalCommittees: m.additionalCommittees }),
       ...(m.additionalFellowships?.length && { additionalFellowships: m.additionalFellowships }),
@@ -170,6 +174,10 @@ export async function bootstrap(
   const pastoral = manager || user.role === 'pastor'
   const care = user.role === 'care'
   const self = user.role === 'member'
+  const restricted =
+    pastoral || care || user.role === 'leader' ? (await accessPolicy(sql)).restricted : []
+  const ageCheck = restricted.includes('ageCheck') && user.role === 'leader'
+  const careCheck = restricted.includes('careCheck')
   const tasks = pastoral
     ? await rows<Task>(sql, 'SELECT data FROM tasks')
     : care
@@ -182,6 +190,7 @@ export async function bootstrap(
   const members = (await rows<Member>(sql, 'SELECT data FROM members WHERE retired=0 ORDER BY id'))
     .filter((m) => {
       if (self) return m.id === user.memberId
+      if ((ageCheck || (care && careCheck)) && !recordedAdult(m.dob, today)) return false
       if (care) return assigned.has(m.id)
       if (user.role === 'leader')
         return (
@@ -192,7 +201,10 @@ export async function bootstrap(
       return true
     })
     .map((m) => {
-      const allowed = (pastoral || (care && active.has(m.id))) && canContact(m, today)
+      const allowed =
+        (pastoral || (care && active.has(m.id))) &&
+        canContact(m, today) &&
+        (!careCheck || recordedAdult(m.dob, today))
       if (pastoral || care) contactEligibility[m.id] = allowed
       return visibleProfile(m, user, allowed)
     })
@@ -220,9 +232,9 @@ export async function bootstrap(
     }
   }
   const services = care ? [] : await rows<Service>(sql, 'SELECT data FROM events')
-  const events = services.filter(
-    (e) => e.type !== 'Unit' || user.role !== 'leader' || e.unit === user.unit,
-  )
+  const events = services
+    .filter((e) => e.type !== 'Unit' || user.role !== 'leader' || e.unit === user.unit)
+    .map((event) => (pastoral ? event : serviceForDesk(event)))
   const eventIds = new Set(events.map((event) => event.id))
   const attendance = care
     ? []
@@ -250,7 +262,7 @@ export async function bootstrap(
     members,
     events,
     attendance,
-    tasks,
+    tasks: care && careCheck ? tasks.filter((task) => ids.has(task.memberId)) : tasks,
     officers,
     audit: entries,
     ...((pastoral || care) && { contactEligibility }),

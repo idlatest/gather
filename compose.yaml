@@ -24,6 +24,11 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
       QR_SECRET: ${QR_SECRET:?Set the persistent card issuing secret}
       SETUP_CODE: ${SETUP_CODE:-}
+      GATHER_PORTAL_ACTIVATION: ${GATHER_PORTAL_ACTIVATION:-false}
+      GATHER_PORTAL_REGISTRATION: ${GATHER_PORTAL_REGISTRATION:-false}
+      GATHER_MESSAGE_RATES: ${GATHER_MESSAGE_RATES:-}
+      GATHER_MESSAGE_LIMIT: ${GATHER_MESSAGE_LIMIT:-}
+      GATHER_RECEIPT_TOKEN: ${GATHER_RECEIPT_TOKEN:-}
       GATHER_MESSAGE_URL: ${GATHER_MESSAGE_URL:-}
       GATHER_MESSAGE_TOKEN: ${GATHER_MESSAGE_TOKEN:-}
       DATABASE_URL: postgresql://gather_app:${GATHER_DB_PASSWORD:?Set the application database password}@postgres:5432/gather

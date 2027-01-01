@@ -3,6 +3,13 @@ import type { Service } from './types'
 export const frequencies = ['weekly', 'fortnightly', 'monthly'] as const
 export type Frequency = (typeof frequencies)[number]
 export const maxServices = 52
+export const maxAttendanceTarget = 1_000_000
+
+// The desk needs the open/closed decision. Planning targets and physical
+// counts apply to the full service and never to a scoped roster.
+export function serviceForDesk({ attendanceTarget: _target, register, ...service }: Service): Service {
+  return register ? { ...service, register: { status: register.status } } : service
+}
 export const frequencyLabels: Record<Frequency, string> = {
   weekly: 'Weekly',
   fortnightly: 'Every two weeks',

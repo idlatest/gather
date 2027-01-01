@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto'
+import { accessPolicy } from './access-policy'
 import { isDeepStrictEqual } from 'node:util'
 import { membershipId } from '../shared/analytics'
+import { reviewFields } from '../shared/portal'
 import { recordChanges, mergeMilestones } from './milestones'
 import { reconcileGroups } from './organization'
 import { departed, memberTypes, orgKinds, visitorTypes } from '../shared/types'
@@ -15,7 +18,7 @@ export const text = z.string().trim().min(1).max(120)
 export const id = z.string().regex(/^[\w.:-]{1,120}$/)
 export const reason = z.string().trim().min(1).max(500)
 const name = text.regex(/\p{L}/u, 'Use a valid name')
-const phone = z
+export const phone = z
   .string()
   .trim()
   .max(40)
@@ -126,6 +129,12 @@ export async function saveMember(
   )
   ensure(!target || why, 'Enter the reason for this update')
   const previous = target ? (await lookupMember(sql, target)).profile : undefined
+  if (previous && user.role === 'admin' && departed(data) && previous.status !== data.status)
+    ensure(
+      !(await accessPolicy(sql)).restricted.includes('departure'),
+      'Only system administrators can transfer or exit members.',
+      403,
+    )
   if (previous)
     ensure(
       previous.profileVersion === profileVersion,
@@ -154,13 +163,10 @@ export async function saveMember(
   }
   if (!manager && previous) {
     for (const key of [
+      ...(Object.keys(reviewFields) as (keyof typeof reviewFields)[]),
       'status',
       'registrationType',
       'registrationDate',
-      'department',
-      'committee',
-      'fellowship',
-      'zone',
       'branch',
       'household',
       'relationship',
@@ -197,6 +203,7 @@ export async function saveMember(
     const updated = {
       id: previous.id,
       ...data,
+      ...(previous.attendanceExpectation && { attendanceExpectation: previous.attendanceExpectation }),
       publicId: previous.publicId,
       qrHash: previous.qrHash,
       profileVersion: (previous.profileVersion ?? 0) + 1,
@@ -272,6 +279,15 @@ export async function card(sql: Query, user: User, secret: string, target: strin
   const key = rotate ? randomKey() : nonce
   const token = qrToken(secret, key)
   if (rotate) {
+    ensure(profile.qrHash, 'The existing card is unavailable.', 409)
+    const at = new Date().toISOString()
+    await sql.run('INSERT INTO card_handoffs(id,member_id,qr_hash,logged_at,data) VALUES(?,?,?,?,?)', [
+      randomUUID(),
+      target,
+      profile.qrHash,
+      at,
+      JSON.stringify({ status: 'Replaced', at, by: user.name }),
+    ])
     await sql.run('UPDATE members SET nonce=?,data=? WHERE id=?', [
       key,
       JSON.stringify({ ...profile, qrHash: digest(token) }),
@@ -299,6 +315,31 @@ export async function merge(
   )
   await lookupMember(sql, target)
   const { profile: retiring } = await lookupMember(sql, sourceId)
+  const [pending] = await sql.all(
+    'SELECT id FROM correction_requests WHERE member_id=? AND resolution IS NULL LIMIT 1',
+    [sourceId],
+  )
+  ensure(!pending, 'Review pending attendance corrections for the duplicate before merging.', 409)
+  const [portal] = await sql.all(
+    "SELECT id FROM portal_requests WHERE member_id=? AND status='Pending' LIMIT 1",
+    [sourceId],
+  )
+  ensure(!portal, 'Review pending member requests for the duplicate before merging.', 409)
+  const linked = await rows<import('../shared/types').Service>(
+    sql,
+    'SELECT e.data FROM events e JOIN attendance a ON e.id=a.event_id WHERE a.member_id=? AND a.voided=0',
+    [sourceId],
+  )
+  const locked = linked.find((event) => event.register?.status === 'closed')
+  ensure(
+    !locked,
+    'Reopen the closed register for ' +
+      locked?.name +
+      ' on ' +
+      locked?.date +
+      ' before merging this attendance history.',
+    409,
+  )
   const old = await rows<CheckIn>(sql, 'SELECT data FROM attendance WHERE member_id=? AND voided=0', [
     sourceId,
   ])

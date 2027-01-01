@@ -77,6 +77,8 @@ try {
     [...responses.keys()].some((file) => file.endsWith('.woff2')),
     'Local font missing',
   )
+  for (const icon of JSON.parse((await app.inject({ url: '/manifest.webmanifest' })).body).icons)
+    assert.ok(responses.has(icon.src), 'Missing offline app icon ' + icon.src)
   for (const path of ['/api/bootstrap', '/api/members/CH-000001/card', '/api/sync'])
     assert.equal(offline(path), undefined)
   console.log('Verified the generic shell, offline assets, QR decoder, and API cache exclusions.')

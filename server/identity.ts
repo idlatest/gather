@@ -85,6 +85,17 @@ export async function sessions(url?: string) {
         redis.set(key, value, { expiration: { type: 'EX', value: ttl } }),
       get: (key: string) => redis.get(key),
       del: (key: string) => redis.del(key),
+      async sessionRecords(prefix: string) {
+        const records = new Map<string, string>()
+        for await (const keys of redis.scanIterator({ MATCH: prefix + '*', COUNT: 200 })) {
+          if (!keys.length) continue
+          const values = await redis.mGet(keys)
+          keys.forEach((key, i) => {
+            if (values[i]) records.set(key, values[i])
+          })
+        }
+        return records
+      },
       async exceedsLimit(key: string) {
         const count = await redis.eval(
           "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],900) end; return n",
@@ -111,6 +122,14 @@ export async function sessions(url?: string) {
     },
     async del(key: string) {
       cache.delete(key)
+    },
+    async sessionRecords(prefix: string) {
+      const records = new Map<string, string>()
+      for (const key of cache.keys()) {
+        const value = read(key)?.value
+        if (value && key.startsWith(prefix)) records.set(key, value)
+      }
+      return records
     },
     async exceedsLimit(key: string) {
       const existing = read(key)

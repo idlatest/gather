@@ -68,7 +68,7 @@ test('a fresh church can onboard its administrator and give scoped access to oth
   configure({ asyncUtilTimeout: 5000 })
   const user = userEvent.setup({ document: window.document })
   const button = (name: string) => screen.getByRole('button', { name })
-  const field = (label: string, value: string) =>
+  const field = (label: string | RegExp, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } })
   const notices: string[] = []
   const station = {
@@ -136,6 +136,35 @@ test('a fresh church can onboard its administrator and give scoped access to oth
     }
     render(h(WorkspaceContext.Provider, { value }, h(Administration)))
   }
+  await t.test(
+    'the owner can review active sessions, limit role actions and log a recovery result',
+    async () => {
+      displayAdministration()
+      await user.click(screen.getByRole('button', { name: /Security & recovery/ }))
+      await user.click(await screen.findByLabelText(/Reserve duplicate merges/))
+      await user.click(button('Save access and retention'))
+      await waitFor(() => assert.ok(notices.includes('Access and retention settings saved.')))
+      await waitFor(() =>
+        assert.equal(
+          (screen.getByLabelText(/Reserve duplicate merges/) as HTMLInputElement).checked,
+          true,
+        ),
+      )
+      await user.click(button('Sessions'))
+      await screen.findByText('This session')
+      assert.equal(screen.queryByRole('button', { name: 'End session' }), null)
+      await user.click(button('Recovery'))
+      await screen.findByLabelText('Check type')
+      field('Check type', 'restore')
+      field(/Run or ticket ID/, 'REC-001')
+      field('Result', 'fail')
+      await user.click(screen.getByLabelText(/I reviewed the evidence/))
+      await user.click(button('Record check'))
+      await screen.findByText(/REC-001/)
+      await screen.findByText(/Failed ·/)
+      cleanup()
+    },
+  )
   await t.test('optional organization types can be hidden and restored by the owner', async () => {
     displayAdministration()
     await screen.findByText('Test Administrator')

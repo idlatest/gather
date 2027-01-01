@@ -114,6 +114,8 @@ export async function importHistory(sql: Query, user: User, body: unknown) {
         }
       }
       if (slot.removed_at) return blocked('Previously removed. Use attendance corrections.')
+      if (event.register?.status === 'closed')
+        return blocked('Closed register. Request an attendance correction.')
       return { row, status: 'Ready' }
     },
   )

@@ -1,5 +1,6 @@
 import type { Member } from '../shared/types'
 import type { Channel, DeliveryState } from '../shared/messages'
+import { permitted } from './access-policy'
 import { getAccount } from './accounts'
 import type { Database, Query } from './database'
 import { isAdmin, lagosDay, rows } from './store'
@@ -44,6 +45,7 @@ async function claim(sql: Query, config: MessageConfig, gateway: Gateway, now: n
     actor.disabled ||
     actor.mustChangePassword ||
     !isAdmin(actor) ||
+    !(await permitted(sql, actor.role, 'POST', 'messages')) ||
     !batch.live ||
     batch.gateway !== sign(config, gateway.url) ||
     now - scheduledAt(d) > 7200000 ||
@@ -65,7 +67,8 @@ async function claim(sql: Query, config: MessageConfig, gateway: Gateway, now: n
   const shared = sharedDestinations(members)
   for (const target of targets) {
     const member = indexed.get(target.member_id)
-    const dest = member && inAudience(member, d) && destination(member, lagosDay(now))
+    const dest =
+      member && inAudience(member, d) && destination(member, lagosDay(now), d.kind === 'Visitor welcome')
     const ok =
       member &&
       dest &&

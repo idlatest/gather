@@ -524,8 +524,11 @@ test('registration and CSV dialogs', async (t) => {
     assert.equal(input(/Registration type/).value, 'Distant Member')
     assert.equal(input(/State of origin/).value, 'Abia')
     assert.equal(input(/Local government area/).value, 'Aba North')
-    await user.clear(input(/Local government area/))
-    await user.type(input(/Local government area/), 'Aba South')
+    assert.ok(input(/Local government area/).disabled)
+    assert.ok(input(/State of origin/).disabled)
+    assert.ok(input(/Primary phone/).disabled)
+    assert.ok(input(/Date of birth/).disabled)
+    assert.ok(input(/First name/).disabled)
     await user.type(input(/City or town/), 'Aba')
     await user.click(button('Continue'))
     assert.ok(input(/Department/).disabled)
@@ -535,7 +538,7 @@ test('registration and CSV dialogs', async (t) => {
     await user.type(input(/Reason for change/), 'Moved')
     await user.click(button('Save changes'))
     assert.deepEqual(records, [
-      { ...initialValues(distant), city: 'Aba', lga: 'Aba South', reason: 'Moved' },
+      { ...initialValues(distant), city: 'Aba', lga: 'Aba North', reason: 'Moved' },
     ])
   })
 

@@ -2,7 +2,13 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import './features/registration/registration.css';
+@import './features/directory/directory.css';
+@import './features/workspace/workspace.css';
+@import './features/reconciliation.css';
+@import './features/portal/portal.css';
+@import './features/operations.css';
 @import './features/administration/administration.css';
+@import './features/administration/security.css';
 @import './features/organization/organization.css';
 @import './features/branding/branding.css';
 @import './features/milestones.css';
@@ -11,6 +17,8 @@
 @import './features/kiosk/kiosk.css';
 @import './features/stations/stations.css';
 @import './features/insights/engagement.css';
+@import './features/insights/compare.css';
+@import './features/insights/report-people.css';
 @import './features/insights/retention.css';
 @import './features/insights/leadership.css';
 @import './features/insights/service-report.css';
@@ -368,7 +376,8 @@ svg.lucide {
 }
 .global-search {
   color: #84908e;
-  width: clamp(200px, 20vw, 300px);
+  width: clamp(218px, 20vw, 300px);
+  white-space: nowrap;
   background: #fafbfb;
   gap: 10px;
   font-size: 12.5px;
@@ -376,6 +385,13 @@ svg.lucide {
   border-radius: 9px;
   height: 37px;
   padding: 0 9px 0 12px;
+}
+.global-search span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.global-search > :is(svg, kbd) {
+  flex: none;
 }
 .global-search:hover {
   border-color: #bacac5;
@@ -938,6 +954,9 @@ select.compact {
   max-width: 100%;
 }
 :where(.workspace, .dialog-inner, .loading) select,
+.report-nav ~ .surface select,
+.report-people select,
+.bulk-dialog select,
 select.compact {
   appearance: none;
   padding-right: 33px;
@@ -1232,6 +1251,21 @@ input[type='checkbox'] {
   width: 17px;
   height: 17px;
 }
+.tabs.report-nav {
+  flex-wrap: wrap;
+}
+.tabs.report-nav button {
+  flex: 1 1 auto;
+  padding-inline: 11px;
+}
+@media (min-width: 731px) and (max-width: 1230px) {
+  .tabs.report-nav button svg {
+    display: none;
+  }
+  .tabs.report-nav button {
+    padding-inline: 9px;
+  }
+}
 .tabs button[aria-pressed='true'] {
   background: #fff;
   box-shadow: 0 1px 5px #26392f15;
@@ -1358,8 +1392,12 @@ input[type='checkbox'] {
   color: var(--muted);
   font-size: 12px;
 }
-.report-metrics h1 {
+.report-metrics strong {
   margin: 5px 0;
+  font-size: clamp(25px, 2.2vw, 33px);
+  font-weight: 670;
+  letter-spacing: -0.048em;
+  line-height: 1.23;
 }
 .footnote {
   padding: 15px 23px;
@@ -1586,7 +1624,7 @@ progress {
     font-size: 13px;
   }
   .global-search {
-    width: 190px;
+    width: 212px;
     font-size: 12px;
   }
   .topbar {

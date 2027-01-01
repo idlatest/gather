@@ -1,5 +1,5 @@
 import { unitNames } from './organization'
-import { dayOffset, eligible, type Summary } from './analytics'
+import { dayOffset, expectedAttendance, type Summary } from './analytics'
 import type { Bootstrap } from './types'
 import type { GroupComparison } from './intelligence'
 import type { SundayObservation } from './forecast'
@@ -48,7 +48,8 @@ export function participationGroups(data: Bootstrap, stats: Summary, history: Su
   if (comparable) {
     const byDate = new Map(stats.sundays.map((d) => [d.date, d.ids]))
     for (const m of data.members) {
-      if (!eligible(m) || m.registrationDate > recentDates[0]) continue
+      if (!window.every((day) => expectedAttendance(m, day.date)) || m.registrationDate > recentDates[0])
+        continue
       const recent = recentDates.some((date) => byDate.get(date)?.has(m.id))
       const prior = priorDates.some((date) => byDate.get(date)?.has(m.id))
       for (const [key, map] of [

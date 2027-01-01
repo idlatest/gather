@@ -1,14 +1,41 @@
+import { memberNotices, publishNotice, withdrawNotice } from './notices'
+import { permitted } from './access-policy'
+import {
+  securityOverview,
+  updateAccess,
+  recordCheck,
+  sessionList,
+  revokeSession,
+  deviceFamily,
+} from './governance'
+import { portalRoutes, portalRequests, submitRequest, decideRequest } from './portal'
+import { reviewRegister, updateRegister } from './reconciliation'
+import {
+  logReportExport,
+  distribute,
+  distributionHistory,
+  setExpectation,
+  distributionSnapshot,
+} from './operations'
 import { importHistory } from './history-import'
 import {
   messageConfig,
+  messageReceipt,
   messageIssues,
   previewMessages,
   listMessages,
   scheduleMessages,
+  decideMessage,
   cancelMessages,
 } from './messages'
 import { startDelivery } from './delivery'
-import { ensureReports, intelligenceReport, listReports, regenerateReport } from './leadership'
+import {
+  ensureReports,
+  intelligenceReport,
+  leadershipRange,
+  listReports,
+  regenerateReport,
+} from './leadership'
 import { pulse, currentDesk, configureDesk, deskId, listDesks } from './stations'
 import { batchCards, cardPrintSnapshot, confirmCards } from './bulk-cards'
 import { createSchedule, cancelSchedule, reschedule } from './schedules'
@@ -25,7 +52,8 @@ import { audit, bootstrap, ensure, isAdmin, lagosDay, RequestError } from './sto
 import { card, id, merge, saveMember, text, depart } from './members'
 import { correct, createEvent, dismissCorrection, sync } from './attendance'
 import { escalateDue } from './care-workflows'
-import { task } from './tasks'
+import { membershipMovement } from './movement'
+import { task, assignBatch } from './tasks'
 import { addMilestone, listMilestones } from './milestones'
 import { readOrgSettings, updateOrgSettings } from './org-settings'
 import {
@@ -35,6 +63,7 @@ import {
   createUnit,
   archiveUnit,
   assignMember,
+  assignMembers,
   changeUnit,
 } from './organization'
 import { mediaSnapshot, readPhoto, updatePhoto, updateBranding } from './media'
@@ -56,7 +85,7 @@ const compress = promisify(gzip)
 const lifetime = 8 * 60 * 60
 const pathId = (req: FastifyRequest) => z.object({ id }).parse(req.params).id
 const accountId = (req: FastifyRequest) => z.object({ id: text }).parse(req.params).id
-type Claims = { id: string; expiresAt: number; revision: string }
+type Claims = { id: string; expiresAt: number; revision: string; issuedAt?: number; device?: string }
 type Principal = { user: User; revision: string }
 
 export async function createApp(
@@ -67,6 +96,21 @@ export async function createApp(
   const messages = messageConfig(config, env)
   const { demo, production, origin, secret } = config
   const cookieName = demo ? 'church_session' : production ? '__Host-gather' : 'gather_local'
+  const receiptToken = env.GATHER_RECEIPT_TOKEN
+  if (
+    receiptToken &&
+    (!messages.gateway ||
+      receiptToken.length < 32 ||
+      /\s|replace_with_/.test(receiptToken) ||
+      [
+        messages.gateway.token,
+        secret,
+        config.setupCode,
+        env.GATHER_DB_PASSWORD,
+        env.GATHER_REDIS_PASSWORD,
+      ].includes(receiptToken))
+  )
+    throw Error('Use a separate receipt token with a configured production gateway.')
   const demoAccounts = demo ? await demoIdentities() : null
   const db = await openDatabase(env.DATABASE_URL, config.path)
   const cache = await sessions(env.REDIS_URL).catch(async (error) => {
@@ -170,6 +214,20 @@ export async function createApp(
     reply.header('Cache-Control', 'private, no-store')
     ensure(production || loopback(req.hostname), 'This workspace is local only', 403)
     if (req.method === 'GET' || req.method === 'HEAD') return
+    if (req.method === 'POST' && req.url === '/api/messages/receipt' && receiptToken) {
+      ensure(
+        !req.headers.origin &&
+          !req.headers.cookie &&
+          req.headers['content-type']?.split(';')[0] === 'application/json' &&
+          timingSafeEqual(
+            Buffer.from(digest(req.headers.authorization ?? '')),
+            Buffer.from(digest('Bearer ' + receiptToken)),
+          ),
+        'Invalid gateway receipt',
+        403,
+      )
+      return
+    }
     const from = req.headers.origin
     const validOrigin = production
       ? from === origin
@@ -195,6 +253,8 @@ export async function createApp(
     const claims: Claims = {
       id: person.user.id,
       expiresAt: Date.now() + lifetime * 1000,
+      issuedAt: Date.now(),
+      device: deviceFamily(req.headers['user-agent']),
       revision: person.revision,
     }
     await cache.set(sessionKey(raw), JSON.stringify(claims), lifetime)
@@ -385,11 +445,34 @@ export async function createApp(
       }
       if (!demo) await audit(sql, user, 'Records accessed', user.role)
       const data = await bootstrap(sql, user, await users(sql), demo, claims.expiresAt)
+      data.notices = await memberNotices(sql, user)
+      if (user.role === 'member' && !(await permitted(sql, user.role, 'PATCH', 'members/:id')))
+        data.directEditsDisabled = true
       const extra = await mediaSnapshot(sql, user, data.members)
       const printing = isAdmin(user) ? await cardPrintSnapshot(sql, data.members) : undefined
+      if (isAdmin(user) && (await permitted(sql, user.role, 'GET', 'portal/requests'))) {
+        const [pending] = await sql.all<{ n: number | string }>(
+          "SELECT COUNT(*) AS n FROM portal_requests WHERE status='Pending'",
+        )
+        data.portalPending = Number(pending.n)
+      }
       const units = isAdmin(user) ? await listUnits(sql) : undefined
       const orgSettings = await readOrgSettings(sql)
-      return { tag, data: { ...data, ...extra, ...printing, units, orgSettings, desk, workspace: info } }
+      return {
+        tag,
+        data: {
+          ...data,
+          ...extra,
+          ...printing,
+          ...(isAdmin(user) && {
+            cardDistribution: await distributionSnapshot(sql, data.members, printing?.cardPrints ?? {}),
+          }),
+          units,
+          orgSettings,
+          desk,
+          workspace: info,
+        },
+      }
     }, !demo)
     reply.header('Vary', 'Accept-Encoding').header('ETag', result.tag)
     if (!result.data) return reply.code(304).send()
@@ -418,6 +501,11 @@ export async function createApp(
             'Not authorized',
             403,
           )
+          ensure(
+            await permitted(sql, user.role, method, path),
+            'This action is restricted by your church access settings. Ask a system administrator.',
+            403,
+          )
           const result = await run(sql, user, req)
           if ((method !== 'GET' && !path.endsWith('/preview')) || path.endsWith('/card'))
             await markChanged(sql)
@@ -431,6 +519,39 @@ export async function createApp(
         return response.result
       },
     })
+  if (receiptToken)
+    app.post('/api/messages/receipt', async (req) => {
+      ensure(req.url === '/api/messages/receipt', 'Unexpected receipt path', 403)
+      return db.transaction(async (sql) => {
+        const result = await messageReceipt(sql, req.body)
+        await markChanged(sql)
+        return result
+      }, true)
+    })
+  portalRoutes(app, db, cache, namespace, messages, env, demo)
+  operation('GET', 'portal/requests', ['member'], portalRequests)
+  operation('POST', 'portal/requests', ['member'], (sql, user, req) =>
+    submitRequest(sql, user, req.body),
+  )
+  operation('POST', 'portal/requests/:id/decision', [], (sql, user, req) =>
+    decideRequest(sql, user, secret, pathId(req), req.body),
+  )
+  operation('GET', 'events/:id/register', [], (sql, user, req) => reviewRegister(sql, user, pathId(req)))
+  operation('POST', 'events/:id/register', [], (sql, user, req) =>
+    updateRegister(sql, user, pathId(req), req.body),
+  )
+  operation('POST', 'units/:id/assignments', [], (sql, user, req) =>
+    assignMembers(sql, user, pathId(req), req.body),
+  )
+  operation('POST', 'members/:id/expectation', [], (sql, user, req) =>
+    setExpectation(sql, user, pathId(req), req.body),
+  )
+  operation('POST', 'cards/distribution', [], (sql, user, req) =>
+    distribute(sql, user, secret, req.body),
+  )
+  operation('GET', 'cards/:id/distribution', [], (sql, user, req) =>
+    distributionHistory(sql, user, pathId(req)),
+  )
   app.post('/api/stations/heartbeat', async (req) => {
     const claims = await claimsFor(req)
     return db.transaction(
@@ -450,23 +571,63 @@ export async function createApp(
     configureDesk(sql, user, pathId(req), req.body),
   )
   operation('POST', 'attendance/import', [], (sql, user, req) => importHistory(sql, user, req.body))
+  operation('POST', 'notices', [], (sql, user, req) => publishNotice(sql, user, req.body))
+  operation('POST', 'notices/:id/withdraw', [], (sql, user, req) =>
+    withdrawNotice(sql, user, pathId(req), req.body),
+  )
   operation('GET', 'messages', [], (sql, user) => listMessages(sql, user, messages))
   operation('GET', 'messages/:id/issues', [], (sql, user, req) => messageIssues(sql, user, pathId(req)))
   operation('POST', 'messages/preview', [], (sql, user, req) =>
     previewMessages(sql, user, messages, req.body),
   )
   operation('POST', 'messages', [], (sql, user, req) => scheduleMessages(sql, user, messages, req.body))
+  operation('POST', 'messages/:id/decision', [], (sql, user, req) =>
+    decideMessage(sql, user, messages, pathId(req), req.body),
+  )
   operation('POST', 'messages/:id/cancel', [], (sql, user, req) =>
     cancelMessages(sql, user, pathId(req)),
+  )
+  operation('GET', 'reports/movement', ['pastor'], (sql, user, req) =>
+    membershipMovement(sql, user, req.query),
+  )
+  operation('POST', 'reports/exports', ['pastor', 'leader', 'member'], (sql, user, req) =>
+    logReportExport(sql, user, req.body),
   )
   operation('GET', 'reports/intelligence', ['pastor'], intelligenceReport)
   operation('GET', 'reports/leadership', ['pastor'], async (sql, user) => {
     await ensureReports(sql)
     return listReports(sql, user)
   })
+  operation('GET', 'reports/leadership/range', ['pastor'], (sql, user, req) =>
+    leadershipRange(sql, user, req.query),
+  )
   operation('POST', 'reports/leadership/regenerate', [], (sql, user, req) =>
     regenerateReport(sql, user, req.body),
   )
+  operation('GET', 'security', [], securityOverview, true)
+  operation('PATCH', 'security/policy', [], (sql, user, req) => updateAccess(sql, user, req.body), true)
+  operation('POST', 'security/checks', [], (sql, user, req) => recordCheck(sql, user, req.body), true)
+  async function inspectSessions(req: FastifyRequest, target?: string) {
+    const operator = async (sql: Query) => {
+      const actor = await authenticate(sql, await claimsFor(req))
+      ensure(!demo && actor.role === 'system', 'Not authorized', 403)
+      return actor
+    }
+    // Never hold the workspace write lock during a Redis scan. Recheck the
+    // administrator's session and role before returning any data or revoking.
+    await db.transaction(operator)
+    const current = sessionKey(req.cookies[cookieName]!)
+    const records = await cache.sessionRecords(namespace + 'session:')
+    return db.transaction(async (sql) => {
+      const actor = await operator(sql)
+      if (!target) return sessionList(sql, actor, records, current)
+      const result = await revokeSession(sql, actor, cache, records, current, target)
+      await markChanged(sql)
+      return result
+    }, true)
+  }
+  app.get('/api/security/sessions', async (req) => inspectSessions(req))
+  app.post('/api/security/sessions/:id/revoke', async (req) => inspectSessions(req, pathId(req)))
   operation('GET', 'accounts', [], (sql) => listAccounts(sql), true)
   operation('POST', 'accounts', [], (sql, user, req) => createAccount(sql, user, req.body), true)
   operation(
@@ -554,7 +715,9 @@ export async function createApp(
     const { workspaceId: scope, ...body } = payload
     return sync(sql, user, body)
   })
-  operation('POST', 'corrections', ['attendance'], (sql, user, req) => correct(sql, user, req.body))
+  operation('POST', 'corrections', ['attendance', 'member'], (sql, user, req) =>
+    correct(sql, user, req.body),
+  )
   operation('POST', 'corrections/:id/dismiss', [], (sql, user, req) =>
     dismissCorrection(sql, user, pathId(req), req.body),
   )
@@ -565,6 +728,12 @@ export async function createApp(
     return saved
   }
   operation('POST', 'tasks', ['pastor'], saveTask)
+  operation('POST', 'tasks/batch', ['pastor'], async (sql, user, req) => {
+    const accounts = await users(sql)
+    const tasks = await assignBatch(sql, user, accounts, req.body)
+    await escalateDue(sql, accounts, lagosDay(), tasks)
+    return { count: tasks.length }
+  })
   operation('PATCH', 'tasks/:id', ['pastor', 'care'], (sql, user, req) =>
     saveTask(sql, user, req, pathId(req)),
   )

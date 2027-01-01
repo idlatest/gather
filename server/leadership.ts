@@ -3,8 +3,10 @@ import { z } from 'zod'
 import {
   buildLeadershipReport,
   completedPeriods,
+  leadershipDateError,
+  type GeneratedReport,
   type LeadershipReport,
-  type ReportPeriod,
+  type SavedPeriod,
   type SavedReport,
 } from '../shared/leadership'
 import type { User } from '../shared/types'
@@ -12,7 +14,8 @@ import type { Query } from './database'
 import { audit, bootstrap, ensure, isAdmin, lagosDay } from './store'
 
 const scheduler: User = { id: 'system:leadership', name: 'Gather scheduler', role: 'system' }
-const reportId = ({ kind, end }: ReportPeriod) => kind + '-' + end
+const reportId = ({ kind, end }: SavedPeriod) => kind + '-' + end
+const range = z.object({ start: z.iso.date(), end: z.iso.date() }).strict()
 const refresh = z
   .object({
     id: z.string().regex(/^(weekly|monthly)-\d{4}-\d{2}-\d{2}$/),
@@ -42,10 +45,22 @@ export async function intelligenceReport(sql: Query, user: User) {
   return report
 }
 
+export async function leadershipRange(sql: Query, user: User, query: unknown): Promise<GeneratedReport> {
+  ensure(isAdmin(user) || user.role === 'pastor', 'Not authorized', 403)
+  const { start, end } = range.parse(query)
+  const generatedAt = new Date()
+  const today = lagosDay(generatedAt.getTime())
+  const error = leadershipDateError({ start, end }, today)
+  ensure(!error, error)
+  const report = buildLeadershipReport(await source(sql), { kind: 'custom', start, end }, today)
+  await audit(sql, user, 'Leadership date range viewed', start + ' – ' + end)
+  return { generatedAt: generatedAt.toISOString(), report }
+}
+
 async function save(
   sql: Query,
   user: User,
-  period: ReportPeriod,
+  period: SavedPeriod,
   version: number,
   report: LeadershipReport,
 ): Promise<SavedReport> {
@@ -70,11 +85,11 @@ export async function ensureReports(sql: Query, today = lagosDay()) {
   // Start at the latest closed week and month on first use. After an outage,
   // cover gaps since that first publication, most recent first. A small batch
   // bounds work under the write lock and later checks resume where we left off.
-  const history = await sql.all<{ id: string; kind: ReportPeriod['kind']; ends_on: string }>(
+  const history = await sql.all<{ id: string; kind: SavedPeriod['kind']; ends_on: string }>(
     'SELECT id,kind,ends_on FROM leadership_reports WHERE version=1 ORDER BY ends_on ASC',
   )
   const published = new Set(history.map((row) => row.id))
-  const missing: ReportPeriod[] = []
+  const missing: SavedPeriod[] = []
   for (const latest of completedPeriods(today)) {
     const first = history.find((row) => row.kind === latest.kind)?.ends_on ?? latest.end
     let period = latest
@@ -119,7 +134,7 @@ export async function regenerateReport(sql: Query, user: User, body: unknown) {
   ensure(isAdmin(user), 'Not authorized', 403)
   const { id, version } = refresh.parse(body)
   const [latest] = await sql.all<{
-    kind: ReportPeriod['kind']
+    kind: SavedPeriod['kind']
     starts_on: string
     ends_on: string
     version: number

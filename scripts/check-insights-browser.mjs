@@ -36,7 +36,10 @@ export async function checkInsights(page) {
   await button('Close').click()
   await find.fill('')
   await button('Extended absence').click()
-  assert.equal(await page.getByLabel('Attendance pattern').inputValue(), 'Extended absence')
+  assert.equal(
+    await page.getByLabel('Attendance pattern', { exact: true }).inputValue(),
+    'Extended absence',
+  )
   await button('Retention').click()
   await heading('Return visits').waitFor()
   await page.getByLabel('Return window').selectOption('60')
@@ -82,6 +85,23 @@ export async function checkInsights(page) {
     'Expected a single page for the sample report',
   )
   await page.emulateMedia({ media: 'screen' })
+  await button('Date range').click()
+  const start = page.getByLabel('Start date', { exact: true })
+  const end = page.getByLabel('End date', { exact: true })
+  await start.fill('2024-02-28')
+  await end.fill('2024-03-03')
+  await button('Apply dates').click()
+  await heading('Custom leadership report').waitFor()
+  assert.equal(await button('Regenerate').count(), 0)
+  await mobile('.leadership-tools')
+  const [custom] = await Promise.all([page.waitForEvent('download'), button('Download report').click()])
+  assert.equal(custom.suggestedFilename(), 'leadership-2024-02-28-to-2024-03-03.txt')
+  assert.match(await readFile(await custom.path(), 'utf8'), /28 Feb – 3 Mar 2024/)
+  await end.fill('2024-02-27')
+  assert(await button('Apply dates').isDisabled())
+  assert.equal(await button('Download report').count(), 0)
+  await button('Saved reports').click()
+  assert.equal(await picker.inputValue(), monthly)
   await picker.selectOption(
     await picker.locator('option').filter({ hasText: 'Weekly' }).getAttribute('value'),
   )

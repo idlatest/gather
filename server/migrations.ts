@@ -1,3 +1,5 @@
+import { portalSchema } from './portal-requests'
+import { operationsSchema } from './operations'
 import { messageSchema } from './messages'
 import { leadershipSchema } from './leadership'
 import { stationSchema } from './stations'
@@ -34,6 +36,8 @@ export const schemaSteps = [
   unitHistorySchema,
   membershipNumberSchema,
   cardPrintSchema,
+  operationsSchema,
+  portalSchema,
 ]
 
 export async function setting(sql: Query, key: string) {

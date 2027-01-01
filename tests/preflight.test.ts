@@ -126,6 +126,27 @@ test('preflight checks the optional messaging pair and never contacts the provid
   assert.match(run(), /messaging disabled/)
   await messages(endpoint, token)
   assert.match(run(), /Delivery was not tested/)
+  const configured =
+    existing + 'GATHER_MESSAGE_URL=' + endpoint + '\nGATHER_MESSAGE_TOKEN=' + token + '\n'
+  await writeFile(
+    file,
+    configured +
+      `GATHER_PORTAL_ACTIVATION=true
+GATHER_PORTAL_REGISTRATION=false
+GATHER_MESSAGE_RATES='{"Email":1,"WhatsApp":4,"SMS":2.50}'
+GATHER_MESSAGE_LIMIT=500
+`,
+  )
+  assert.match(run(), /Delivery was not tested/)
+  for (const option of [
+    'GATHER_PORTAL_REGISTRATION=yes',
+    'GATHER_MESSAGE_LIMIT=20',
+    'GATHER_RECEIPT_TOKEN=' + token,
+    'GATHER_MESSAGE_RATES={}',
+  ]) {
+    await writeFile(file, configured + option + '\n')
+    assert.doesNotMatch(run([], {}, 1), /Mock request/)
+  }
   for (const [url, secret] of [
     [endpoint, ''],
     ['', token],

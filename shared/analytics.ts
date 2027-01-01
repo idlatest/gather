@@ -38,6 +38,15 @@ export function memberMatches(m: Member, q: string) {
 }
 export const isRegistered = (m: Member) => !['Transferred', 'Exited', 'Visitor'].includes(m.status)
 export const eligible = (m: Member) => isRegistered(m) && m.status !== 'On Leave'
+// A flexible schedule changes the attendance denominator only. It does not
+// remove anyone from the directory, the welcome queue or confirmed attendance.
+export function expectedAttendance(m: Member, day = today()) {
+  if (!eligible(m)) return false
+  const rule = m.attendanceExpectation
+  if (rule && (!rule.from || rule.from <= day) && (!rule.until || rule.until >= day))
+    return rule.mode === 'regular'
+  return m.registrationType !== 'Distant Member'
+}
 export const average = (series: number[]) =>
   series.length ? Math.round(series.reduce((sum, n) => sum + n, 0) / series.length) : 0
 export const pct = (count: number, total: number) =>
@@ -60,6 +69,9 @@ export const segments = [
   { label: 'Absent', color: '#edb65f', description: 'No visits in 6 recorded Sundays' },
   { label: 'New', color: '#9895d9', description: 'Joined during the last 6 Sundays' },
 ]
+export function engagementSegment(joined: boolean, count: number) {
+  return joined ? 3 : count >= 4 ? 0 : count ? 1 : 2
+}
 export type Insight = { member: Member; reason: string; evidence: string }
 export type EngagementRow = {
   member: Member
@@ -158,16 +170,28 @@ export function summarize(data: Bootstrap, now = today(), confirmedRecords = dat
         })
       continue
     }
-    if (!eligible(m)) continue
+    if (!expectedAttendance(m, now)) {
+      if (canReview && !task && eligible(m) && m.status === 'New Member' && m.registrationDate >= since)
+        alerts.push({
+          member: m,
+          reason: 'New member welcome',
+          evidence: 'Joined ' + displayDate(m.registrationDate),
+        })
+      continue
+    }
+    // Wait for a full window of expected Sundays after a flexible period.
+    const continuous = !m.attendanceExpectation || recent.every((s) => expectedAttendance(m, s.date))
     const count = recent.filter((s) => s.date >= m.registrationDate && s.ids.has(m.id)).length
     const joined = !!start && m.registrationDate > start
-    const score = recent.length === 6 && !joined ? Math.round((100 * count) / 6) : null
+    const score = recent.length === 6 && continuous && !joined ? Math.round((100 * count) / 6) : null
     const previous =
-      prior.length === 12 && m.registrationDate <= prior[11].date
+      prior.length === 12 &&
+      m.registrationDate <= prior[11].date &&
+      (!m.attendanceExpectation || prior.every((s) => expectedAttendance(m, s.date)))
         ? prior.filter((s) => s.ids.has(m.id)).length
         : null
     const pattern = attendancePattern(score, count, previous, joined)
-    if (recent.length === 6) counts[joined ? 3 : count >= 4 ? 0 : count ? 1 : 2]++
+    if (recent.length === 6 && (joined || continuous)) counts[engagementSegment(joined, count)]++
     if (score !== null) engagementTotals.scored++
     if (count >= 4 && score !== null) engagementTotals.consistent++
     if (pattern === 'Declining') engagementTotals.declining++

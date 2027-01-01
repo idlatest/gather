@@ -13,6 +13,7 @@ import type { Member, Milestone } from '../../shared/types'
 import { departed } from '../../shared/types'
 import { Button, PageTitle, Paginated, Person, useChurch } from '../components/common'
 import { displayDate, fullName, isRegistered, today } from '../lib/analytics'
+import { HistoryList } from './directory/Activity'
 import { api, message } from '../lib/api'
 
 export function MemberHistory({ member }: { member: Member }) {
@@ -147,24 +148,7 @@ export function MemberHistory({ member }: { member: Member }) {
           )}
           {error && <p role="alert">{error}</p>}
           {entries ? (
-            <Paginated
-              items={entries}
-              limit={6}
-              render={(items) => (
-                <ol>
-                  {items.map((item) => (
-                    <li key={item.id}>
-                      <time dateTime={item.date}>{displayDate(item.date, true)}</time>
-                      <div>
-                        <strong>{item.kind}</strong>
-                        {item.detail && <p>{item.detail}</p>}
-                        {item.by && <small>Recorded by {item.by}</small>}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            />
+            <HistoryList memberId={member.id} entries={entries} />
           ) : (
             !error && <p>Loading history…</p>
           )}

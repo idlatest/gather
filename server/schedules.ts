@@ -5,6 +5,7 @@ import {
   changesOrder,
   conflicts,
   frequencies,
+  maxAttendanceTarget,
   maxServices,
   occurrenceDates,
   sameSlot,
@@ -15,16 +16,19 @@ import { id, reason, text } from './members'
 import { audit, ensure, isAdmin, lagosDay, rows } from './store'
 
 const when = { date: z.iso.date(), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }
-const start = z
+export const serviceInput = z
   .object({
     ...when,
     name: text,
     type: z.enum(['Sunday', 'Midweek', 'Special', 'Unit']),
     unit: text.optional(),
-    frequency: z.enum(frequencies),
-    count: z.number().int().min(2).max(maxServices),
+    attendanceTarget: z.number().int().min(1).max(maxAttendanceTarget).optional(),
   })
   .strict()
+const start = serviceInput.extend({
+  frequency: z.enum(frequencies),
+  count: z.number().int().min(2).max(maxServices),
+})
 const expected = z
   .array(z.object({ id, ...when }).strict())
   .min(1)
@@ -68,6 +72,7 @@ export async function createSchedule(sql: Query, user: User, body: unknown) {
       count + ' ' + data.frequency + ' services',
       data.date + ' to ' + dates.at(-1),
       data.time + ' WAT',
+      data.attendanceTarget && 'Attendance target ' + data.attendanceTarget + ' per service',
       seriesId,
     ]
       .filter(Boolean)

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { accessPolicy, recordedAdult } from './access-policy'
 import { canContact, defaultReminder, taskKind } from '../shared/care'
 import { departed, taskKinds, taskResults, type Task, type User } from '../shared/types'
 import type { Query } from './database'
@@ -13,6 +14,22 @@ const create = z.strictObject({
   kind: z.enum(taskKinds).optional(),
   ...assignment,
 })
+const batch = create.omit({ memberId: true, kind: true, remindOn: true }).extend({
+  memberIds: z.array(id).min(1).max(100),
+})
+
+// The route holds a single write transaction. A conflict rolls back every assignment.
+export async function assignBatch(sql: Query, user: User, users: Map<string, User>, body: unknown) {
+  const { memberIds, ...fields } = batch.parse(body)
+  ensure(new Set(memberIds).size === memberIds.length, 'Choose each person once.')
+  ensure(fields.due >= lagosDay(), 'Choose today or a future date.')
+  const created: Task[] = []
+  for (const memberId of memberIds) {
+    created.push(await task(sql, user, users, { memberId, ...fields, kind: 'General' }))
+  }
+  return created
+}
+
 const version = z.number().int().nonnegative()
 const update = z
   .strictObject({
@@ -38,6 +55,8 @@ function checkOfficer(users: Map<string, User>, officer: string) {
 async function checkAssignment(sql: Query, value: Task, today: string) {
   const { profile } = await lookupMember(sql, value.memberId)
   ensure(!departed(profile), 'This member has left or transferred')
+  if ((await accessPolicy(sql)).restricted.includes('careCheck'))
+    ensure(recordedAdult(profile.dob, today), 'Follow-up requires a recorded adult date of birth.')
   const kind = taskKind(value)
   if (profile.status === 'Visitor' || kind !== 'General')
     ensure(canContact(profile, today), 'Contact is restricted for this profile')
@@ -120,6 +139,25 @@ export async function task(
   ensure(previous && (manager || previous.officer === user.id), 'Assignment not found', 404)
   ensure(manager || previous.status !== 'Completed', 'Completed follow-ups are read-only', 403)
   const input = patch.parse(body)
+  if ((await accessPolicy(sql)).restricted.includes('careCheck')) {
+    const { profile } = await lookupMember(sql, previous.memberId)
+    if (!recordedAdult(profile.dob, today)) {
+      ensure(manager, 'Assignment not found', 404)
+      ensure(
+        !('officer' in input && input.officer && input.officer !== previous.officer),
+        'Follow-up requires a recorded adult date of birth.',
+      )
+      ensure(
+        !(
+          'result' in input &&
+          input.result &&
+          input.result !== 'No further contact' &&
+          input.result !== 'Referred'
+        ),
+        'Contact is restricted for this profile.',
+      )
+    }
+  }
   const current = previous.version ?? 0
   if (input.version !== undefined)
     ensure(input.version === current, 'This follow-up changed. Reopen it and review the changes.', 409)

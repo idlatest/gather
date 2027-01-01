@@ -9,6 +9,8 @@ import {
   listMessages,
   messageConfig,
   messageIssues,
+  messageReceipt,
+  decideMessage,
   messageSchema,
   previewMessages,
   scheduleMessages,
@@ -391,4 +393,92 @@ test('a department preview includes members of a second team exactly once', asyn
   const result = await f.preview({ ...draft, department: 'Choir' })
   assert.deepEqual(result.recipients, [{ id: memberId(1), channel: 'Email' }])
   assert.deepEqual(f.calls, [])
+})
+
+test('message selections intersect units, dates and consent, and enforce batch cost before scheduling', async (t) => {
+  const { people, preview, approve, schedule, list } = await fixture(t, [
+    { zone: 'East', committee: 'Music', anniversary: '2010-02-28' },
+    { zone: 'East', committee: 'Music', anniversary: '2010-02-28' },
+    { zone: 'West', committee: 'Music', anniversary: '2010-02-28' },
+    { zone: 'East', committee: 'Media', anniversary: '2010-02-28' },
+    { zone: 'East', committee: 'Music', anniversary: '2010-03-02' },
+    { zone: 'East', committee: 'Music', anniversary: '2010-02-28', contactConsent: false },
+  ])
+  const config = { ...live, pricing: { rates: { Email: 1.5, WhatsApp: 3, SMS: 4 }, limit: 1 } }
+  const note: MessageDraft = {
+    ...draft,
+    kind: 'Anniversary',
+    memberIds: people.slice(1).map((m) => m.id),
+    zone: 'East',
+    committee: 'Music',
+  }
+  const result = await preview(note, config)
+  assert.deepEqual(result.recipients, [{ id: people[1].id, channel: 'Email' }])
+  assert.equal(result.audience.excluded['No permission'], 1)
+  assert.deepEqual(result.estimate, { naira: 1.5, limit: 1 })
+  await assert.rejects(schedule(await approve(note, config), config), /spending limit/)
+  assert.deepEqual((await list()).batches, [])
+})
+test('only eligible first-time visitors get welcomes, callbacks are final and opt-out retries respect renewed consent', async (t) => {
+  const visitor: Partial<Member> = {
+    status: 'Visitor',
+    registrationDate: '2031-02-01',
+    registrationType: 'First-Time Visitor',
+  }
+  const { db, people, edit, preview, approve, schedule, list, send, calls } = await fixture(t, [
+    visitor,
+    { ...visitor, registrationDate: '2030-12-28' },
+    { ...visitor, dob: undefined },
+    { ...visitor, registrationType: 'Returning Visitor' },
+    { contactConsent: false },
+  ])
+  const welcome: MessageDraft = { ...draft, kind: 'Visitor welcome' }
+  assert.equal((await preview(draft)).audience.total, 0)
+  assert.equal((await preview(welcome)).audience.total, 1)
+  await schedule(await approve(welcome))
+  await send()
+  assert.equal(calls.length, 1)
+  const id = calls[0].body.id
+  const receipt = (status: string) => db.transaction((sql) => messageReceipt(sql, { id, status }), true)
+  await receipt('Delivered')
+  await receipt('Delivered')
+  assert.equal((await list()).batches[0].counts.Delivered, 1)
+  await assert.rejects(receipt('Failed'), /already recorded/)
+  await receipt('Unsubscribed')
+  assert.equal((await preview(welcome)).audience.total, 0)
+  await edit(0, { profileVersion: (people[0].profileVersion ?? 0) + 2, contactConsent: true })
+  await receipt('Unsubscribed')
+  assert.equal((await preview(welcome)).audience.total, 1)
+})
+
+test('two-person approval binds content and recipients, refuses self approval and queues each live batch once', async (t) => {
+  const { db, approve, preview, schedule, list, edit, send, calls } = await fixture(t)
+  const reviewer: User = { id: 'second', name: 'Second administrator', role: 'system' }
+  await db.transaction(async (sql) => {
+    await sql.run('INSERT INTO settings(key_name,value) VALUES(?,?)', [
+      'accessPolicy',
+      JSON.stringify({ restricted: ['messageApproval'] }),
+    ])
+  }, true)
+  const decide = (user: User, id: string, decision = 'approve') =>
+    db.transaction((sql) => decideMessage(sql, user, live, id, { decision }, now), true)
+  assert.equal((await preview()).requiresApproval, true)
+  const submitted = await schedule(await approve())
+  assert.equal(submitted.live, false)
+  const queue = await list()
+  assert.equal(queue.pending?.[0].own, true)
+  assert.equal(queue.batches.length, 0)
+  await send()
+  assert.equal(calls.length, 0)
+  await assert.rejects(decide(admin, submitted.id), { code: 403 })
+  await assert.rejects(decide(officer, submitted.id), { code: 403 })
+  await edit(0, { email: 'changed@example.org' })
+  await assert.rejects(decide(reviewer, submitted.id), { code: 409 })
+  await decide(admin, submitted.id, 'withdraw')
+  const again = await schedule(await approve())
+  await decide(reviewer, again.id)
+  await assert.rejects(decide(reviewer, again.id), { code: 409 })
+  assert.equal((await list()).batches.length, 1)
+  await send()
+  assert.equal(calls.length, 1)
 })

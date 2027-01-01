@@ -36,6 +36,8 @@ Open **Reports → Ask reports**. Questions are matched locally to approved calc
 | What turnout should we expect next Sunday?               | Planning range, method and historical accuracy.                                                                                              |
 | How many follow-ups are overdue?                         | Current workload and pending supervisor acknowledgements. Open Follow-up to review authorized cases.                                         |
 
+Use the link beneath an answer to open the relevant report or queue. Administrators can also choose the suggested questions about cards ready for collection, missing primary phone numbers, outstanding service reconciliation and pending member requests. The request count requires inbox access. A register without recorded closure can predate the new closure workflow. Review it before interpreting the count.
+
 Weeks start Monday. Current weeks, months, quarters and years use elapsed complete days, capped at the prior period's end. Asking for last month compares two closed months. Rolling comparisons support 1–365 days. Sunday questions support 1–12 recorded Sundays. Retention windows support 30, 60 or 90 days.
 
 Department leaders can ask about attendance and retention within their assigned unit. Church-wide forecasts, cross-group comparisons and pastoral figures are restricted to administrators and pastors. Questions requesting personal records are outside the assistant's scope.

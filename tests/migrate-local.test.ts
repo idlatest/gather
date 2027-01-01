@@ -20,7 +20,12 @@ async function localChurch(t: TestContext) {
     await chmod(dir, 0o700)
     await rm(dir, { recursive: true, force: true })
   })
-  const env = { NODE_ENV: 'test', GATHER_MODE: 'local', GATHER_DATA_DIR: dir }
+  const env = {
+    NODE_ENV: 'test',
+    GATHER_MODE: 'local',
+    GATHER_DATA_DIR: dir,
+    GATHER_PORTAL_REGISTRATION: 'true',
+  }
   const file = liveFile(env)
   const password = randomUUID()
   let setupCode = ''
@@ -69,8 +74,23 @@ async function localChurch(t: TestContext) {
       signedDate: lagosDay(),
       consent: true,
     })
-    await call('cards/confirm', {
+    const { printedAt } = await call<{ printedAt: string }>('cards/confirm', {
       cards: [{ id: printed.id, qrHash: printed.qrHash, printedAt: null }],
+    })
+    await call('cards/distribution', {
+      id: printed.id,
+      qrHash: printed.qrHash,
+      printedAt,
+      status: 'Ready for collection',
+      previous: null,
+    })
+    await call('portal/register', {
+      firstName: 'New',
+      surname: 'Applicant',
+      signature: 'New Applicant',
+      phone: '08010001001',
+      adult: true,
+      consent: true,
     })
     const event = await call<Service>('events', {
       name: 'Sunday Worship',
@@ -231,6 +251,8 @@ test(
         'unit_history',
         'member_photos',
         'card_prints',
+        'card_handoffs',
+        'portal_requests',
         'milestones',
         'account_security',
         'checkin_stations',
@@ -274,6 +296,8 @@ test(
       assert.deepEqual(after.branding, before.branding)
       assert.deepEqual(after.photoVersions, before.photoVersions)
       assert.deepEqual(after.cardPrints, before.cardPrints)
+      assert.deepEqual(after.cardDistribution, before.cardDistribution)
+      assert.equal(after.portalPending, 1)
       assert.deepEqual(after.memberAddedAt, before.memberAddedAt)
       assert.deepEqual(after.units, before.units)
       assert.deepEqual((await app.inject({ url: '/api/' + cardPath, cookies })).json(), card)

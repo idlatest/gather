@@ -5,6 +5,7 @@ body:has(.register-dialog[open]) {
   min-width: min(230px, 100%);
 }
 .toolbar.member-filters select {
+  flex: 1 1 148px;
   max-width: min(185px, 100%);
 }
 .register-dialog {

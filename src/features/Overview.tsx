@@ -1,10 +1,12 @@
 import { needsAcknowledgement } from '../../shared/care'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { PreferencesForm, usePreferences } from './workspace/preferences'
 import { Chapel } from '../components/Brand'
 import {
   ArrowDownRight,
   ArrowUpRight,
   CalendarDays,
+  Settings2,
   ArrowRight,
   Check,
   ChartNoAxesCombined,
@@ -28,6 +30,7 @@ import {
 } from '../lib/analytics'
 import {
   Button,
+  Dialog,
   CheckInList,
   Empty,
   PageTitle,
@@ -295,7 +298,7 @@ export function Trend() {
     </section>
   )
 }
-export function Engagement() {
+export function Engagement({ renderCount }: { renderCount?: (index: number) => ReactNode }) {
   const { stats } = useChurch()
   const [help, setHelp] = useState(false)
   const total = stats.counts.reduce((a, b) => a + b, 0)
@@ -355,7 +358,7 @@ export function Engagement() {
               <div title={s.description} key={s.label}>
                 <i style={{ background: s.color }} />
                 {s.label}
-                <b>{stats.counts[i]}</b>
+                <b>{renderCount?.(i) ?? stats.counts[i]}</b>
               </div>
             ))}
           </div>
@@ -484,8 +487,62 @@ function FirstService() {
     </section>
   )
 }
+function Shortcuts() {
+  const { data, admin, manageCare, open, go, stats } = useChurch()
+  const day = today()
+  const scheduled = data.events
+    .filter((event) => event.date === day && event.register?.status !== 'closed')
+    .sort((a, b) => a.time.localeCompare(b.time))
+  const overdue = stats.open.filter((task) => task.due < day).length
+  return (
+    <section className="workspace-shortcuts" aria-label="Quick actions">
+      {admin && (
+        <button onClick={() => open({ type: 'visitor' })}>
+          <UserRoundPlus size={16} />
+          Register a visitor
+        </button>
+      )}
+      {admin && scheduled.length === 1 && (
+        <button onClick={() => go('Attendance', scheduled[0].id)}>
+          <ScanLine size={16} />
+          Today's desk · {scheduled[0].time}
+        </button>
+      )}
+      {admin && !scheduled.length && (
+        <button onClick={() => open({ type: 'service' })}>
+          <CalendarDays size={16} />
+          Schedule a service
+        </button>
+      )}
+      {admin && (data.portalPending ?? 0) > 0 && (
+        <button onClick={() => go('Activity log')}>
+          <ClipboardCheck size={16} />
+          Member requests · {data.portalPending}
+        </button>
+      )}
+      {manageCare && (
+        <button onClick={() => go('Follow-up', 'overdue')}>
+          <HeartHandshake size={16} />
+          Overdue follow-ups · {overdue}
+        </button>
+      )}
+      <button onClick={() => go('Reports', 'service')}>
+        <ChartNoAxesCombined size={16} />
+        Service reports
+      </button>
+      {!admin && (
+        <button onClick={() => go('Members', 'visitors')}>
+          <Users size={16} />
+          Visitor list
+        </button>
+      )}
+    </section>
+  )
+}
 export function Overview() {
   const { data, admin, manageCare, open, go, stats } = useChurch()
+  const { settings } = usePreferences()
+  const [customizing, setCustomizing] = useState(false)
   const now = new Date(),
     hour = new Date(now.getTime() + 3600000).getUTCHours()
   const date = now.toLocaleDateString('en-GB', {
@@ -507,6 +564,15 @@ export function Overview() {
         }
         subtitle={date}
       >
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Customize overview"
+          title="Customize overview"
+          onClick={() => setCustomizing(true)}
+        >
+          <Settings2 />
+        </Button>
         {admin ? (
           <>
             <Button variant="outline" onClick={() => open({ type: 'new' })}>
@@ -522,16 +588,24 @@ export function Overview() {
           <Button onClick={() => go('Reports')}>View reports</Button>
         )}
       </PageTitle>
+      {customizing && (
+        <Dialog title="Customize overview" onClose={() => setCustomizing(false)}>
+          <PreferencesForm dashboard showSignals={manageCare} />
+        </Dialog>
+      )}
       {admin && !data.demo && !recent.length ? (
         <FirstService />
       ) : (
         <>
-          <Metrics />
-          <div className="dash-grid">
-            <Trend />
-            <Engagement />
-          </div>
-          {manageCare && (
+          {settings.shortcuts && <Shortcuts />}
+          {settings.metrics && <Metrics />}
+          {settings.charts && (
+            <div className="dash-grid">
+              <Trend />
+              <Engagement />
+            </div>
+          )}
+          {settings.signals && manageCare && (
             <section className="surface overview-signals">
               <div>
                 <h3>Sunday participation</h3>
@@ -560,35 +634,44 @@ export function Overview() {
               </Button>
             </section>
           )}
-          <div className="dash-grid lower">
-            <section className="surface">
-              <PanelTitle title="Recent check-ins">
-                <ViewAll page="Attendance" />
-              </PanelTitle>
-              <CheckInList rows={recent} />
-            </section>
-            {manageCare ? (
-              <OpenTasks />
-            ) : (
+          {settings.recent && (
+            <div className="dash-grid lower">
               <section className="surface">
-                <PanelTitle title="Upcoming services">
-                  <ViewAll page="Services" />
+                <PanelTitle title="Recent check-ins">
+                  <ViewAll page="Attendance" />
                 </PanelTitle>
-                {data.events
-                  .filter((s) => s.date >= today())
-                  .sort((a, b) => a.date.localeCompare(b.date))
-                  .slice(0, 5)
-                  .map((s) => (
-                    <button key={s.id} className="list-line" onClick={() => go('Attendance', s.id)}>
-                      <CalendarDays />
-                      {s.name}
-                      <small>{displayDate(s.date)}</small>
-                    </button>
-                  ))}
-                {!stats.eventById.size && <Empty>No services scheduled.</Empty>}
+                <CheckInList rows={recent} />
               </section>
+              {manageCare ? (
+                <OpenTasks />
+              ) : (
+                <section className="surface">
+                  <PanelTitle title="Upcoming services">
+                    <ViewAll page="Services" />
+                  </PanelTitle>
+                  {data.events
+                    .filter((s) => s.date >= today())
+                    .sort((a, b) => a.date.localeCompare(b.date))
+                    .slice(0, 5)
+                    .map((s) => (
+                      <button key={s.id} className="list-line" onClick={() => go('Attendance', s.id)}>
+                        <CalendarDays />
+                        {s.name}
+                        <small>{displayDate(s.date)}</small>
+                      </button>
+                    ))}
+                  {!stats.eventById.size && <Empty>No services scheduled.</Empty>}
+                </section>
+              )}
+            </div>
+          )}
+          {!settings.shortcuts &&
+            !settings.metrics &&
+            !settings.charts &&
+            !(settings.signals && manageCare) &&
+            !settings.recent && (
+              <Empty>All sections are hidden. Choose Customize overview to restore them.</Empty>
             )}
-          </div>
         </>
       )}
     </>

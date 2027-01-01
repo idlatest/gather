@@ -21,7 +21,14 @@ export const today = () => lagosDate.format(new Date())
 
 export function initialValues(member?: Member, visitor = false): MemberInput {
   if (member) {
-    const { id: _id, publicId: _publicId, qrHash: _qrHash, profileVersion: _version, ...values } = member
+    const {
+      id: _id,
+      publicId: _publicId,
+      qrHash: _qrHash,
+      profileVersion: _version,
+      attendanceExpectation: _expectation,
+      ...values
+    } = member
     return values
   }
   return {

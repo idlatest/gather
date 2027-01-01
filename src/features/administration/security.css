@@ -1,0 +1,112 @@
+.security-section {
+  overflow-wrap: anywhere;
+}
+.security-section small {
+  display: block;
+  font-size: 12px;
+  color: #586965;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.security-section p {
+  font-size: 13px;
+  color: #4f615b;
+  line-height: 1.55;
+}
+.security-heading,
+.security-session,
+.security-opener,
+.security-choice,
+.security-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.security-heading,
+.security-session {
+  justify-content: space-between;
+}
+.security-opener {
+  width: 100%;
+  flex-wrap: nowrap;
+  text-align: left;
+  font-size: 16px;
+  font-weight: 640;
+}
+.security-opener span {
+  flex: 1;
+}
+.security-opener[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.security-section > .security-form {
+  margin-top: 18px;
+}
+.security-form,
+.security-form fieldset,
+.security-fields label,
+.security-fields,
+.security-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 16px;
+}
+.security-form > .btn {
+  justify-self: start;
+}
+.security-form fieldset,
+.security-session {
+  padding-top: 15px;
+  border-top: 1px solid var(--edge);
+}
+.security-form fieldset legend {
+  font-size: 15px;
+  font-weight: 620;
+  padding-right: 10px;
+}
+.security-session {
+  padding-block: 12px;
+}
+.security-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  align-items: start;
+}
+.security-fields label,
+.security-check {
+  font-size: 13px;
+  font-weight: 550;
+  gap: 6px;
+}
+.security-section .security-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-weight: 460;
+}
+.security-check input {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 2px;
+}
+.security-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  font-size: 12px;
+}
+.security-metrics strong {
+  display: block;
+  font-size: 22px;
+  color: var(--pine);
+}
+.security-metrics span,
+.security-result {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f2f7f5;
+}
+.security-section [role='alert'],
+.security-section p.security-failed {
+  color: #a73224;
+}

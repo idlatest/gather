@@ -33,6 +33,8 @@ const layout = {
   milestones: 'id,member_id,data',
   member_photos: 'member_id,revision,image',
   card_prints: 'member_id,qr_hash,printed_at,user_id,previous',
+  card_handoffs: 'id,member_id,qr_hash,printed_at,logged_at,data',
+  portal_requests: 'id,member_id,status,created_at,data',
   account_security: 'account_id,sealed_totp,last_step,recovery_hashes',
   leadership_reports: 'id,version,kind,starts_on,ends_on,generated_at,data',
   checkin_stations: 'id,name,version,paused,last_seen,operator_id,event_id,pending',

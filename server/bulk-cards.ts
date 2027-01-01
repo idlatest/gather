@@ -3,7 +3,8 @@ import { isRegistered, membershipId, nameWithMiddle } from '../shared/analytics'
 import type { Branding, Member, User } from '../shared/types'
 import type { Query } from './database'
 import { qrToken } from './identity'
-import { id } from './members'
+import { randomUUID } from 'node:crypto'
+import { id, reason } from './members'
 import { audit, ensure, isAdmin } from './store'
 
 export async function cardPrintSchema(sql: Query) {
@@ -65,20 +66,50 @@ async function selectedMembers(sql: Query, ids: string[], photos = false) {
   })
 }
 
+const printEntry = z
+  .object({
+    id,
+    qrHash: z.string().regex(/^[0-9a-f]{64}$/),
+    printedAt: z.iso.datetime().nullable(),
+  })
+  .strict()
+
+function checkPrints(
+  cards: z.infer<typeof printEntry>[],
+  selected: { member: Member }[],
+  printed: Record<string, string>,
+  previous = false,
+) {
+  for (const [i, { member }] of selected.entries()) {
+    const last = printed[member.id] ?? null
+    ensure(
+      cards[i].qrHash === member.qrHash && cards[i].printedAt === last && !(previous && last),
+      'The card or its print status changed. Refresh the directory and review your selection.',
+      409,
+    )
+  }
+}
+
+const preparation = z.union([
+  z.object({ cards: z.array(printEntry).min(1).max(20) }).strict(),
+  // Older clients use a single print status for the whole batch.
+  z.object({ ids: z.array(id).min(1).max(20), unprintedOnly: z.boolean().optional() }).strict(),
+])
+
 // At most two A4 sheets per transaction to bound photo payloads and time under
 // the write lock. Preparing a batch never issues or revokes credentials.
 export async function batchCards(sql: Query, user: User, secret: string, body: unknown) {
   ensure(isAdmin(user), 'Not authorized', 403)
-  const { ids, unprintedOnly } = z
-    .object({ ids: z.array(id).min(1).max(20), unprintedOnly: z.boolean().optional() })
-    .strict()
-    .parse(body)
+  const batch = preparation.parse(body)
+  const ids = 'cards' in batch ? batch.cards.map((card) => card.id) : batch.ids
   const [setting] = await sql.all<{ value: string }>(
     "SELECT value FROM settings WHERE key_name='branding'",
   )
   const branding: Branding | undefined = setting && JSON.parse(setting.value)
   const selected = await selectedMembers(sql, ids, branding?.cardPhoto)
-  if (unprintedOnly) {
+  if ('cards' in batch) {
+    checkPrints(batch.cards, selected, await latestPrints(sql, ids))
+  } else if (batch.unprintedOnly) {
     const printed = await latestPrints(sql, ids)
     ensure(
       !ids.some((id) => printed[id]),
@@ -99,19 +130,9 @@ export async function batchCards(sql: Query, user: User, secret: string, body: u
 
 const confirmation = z
   .object({
-    cards: z
-      .array(
-        z
-          .object({
-            id,
-            qrHash: z.string().regex(/^[0-9a-f]{64}$/),
-            printedAt: z.iso.datetime().nullable(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(300),
+    cards: z.array(printEntry).min(1).max(300),
     previous: z.boolean().optional(),
+    reason: reason.optional(),
   })
   .strict()
 
@@ -119,31 +140,32 @@ const confirmation = z
 // nothing, even when another administrator printed or replaced a card.
 export async function confirmCards(sql: Query, user: User, body: unknown) {
   ensure(isAdmin(user), 'Not authorized', 403)
-  const { cards, previous } = confirmation.parse(body)
+  const { cards, previous, reason: why } = confirmation.parse(body)
   const ids = cards.map((card) => card.id)
   const selected = await selectedMembers(sql, ids)
   const printed = await latestPrints(sql, ids)
-  let timestamp = Date.now()
-  for (const [i, { member }] of selected.entries()) {
-    const last = printed[member.id] ?? null
-    ensure(
-      cards[i].qrHash === member.qrHash && cards[i].printedAt === last && !(previous && last),
-      'The card or its print status changed. Refresh the directory and review your selection.',
-      409,
-    )
-    if (last) timestamp = Math.max(timestamp, Date.parse(last) + 1)
-  }
+  checkPrints(cards, selected, printed, previous)
+  const reprints = cards.filter((c) => c.printedAt)
+  const timestamp = Math.max(Date.now(), ...Object.values(printed).map((last) => Date.parse(last) + 1))
   const printedAt = new Date(timestamp).toISOString()
   await sql.run(
     'INSERT INTO card_prints (member_id,qr_hash,printed_at,user_id,previous) VALUES ' +
       cards.map(() => '(?,?,?,?,?)').join(','),
     cards.flatMap(({ id, qrHash }) => [id, qrHash, printedAt, user.id, previous ? 1 : 0]),
   )
+  if (reprints.length && why) {
+    const entry = JSON.stringify({ status: 'Reprint reason', reason: why, at: printedAt, by: user.name })
+    await sql.run(
+      'INSERT INTO card_handoffs (id,member_id,qr_hash,logged_at,data) VALUES ' +
+        reprints.map(() => '(?,?,?,?,?)').join(','),
+      reprints.flatMap((c) => [randomUUID(), c.id, c.qrHash, printedAt, entry]),
+    )
+  }
   await audit(
     sql,
     user,
     previous ? 'Prior card printing recorded' : 'Membership cards printed',
-    ids.join(', '),
+    [ids.join(', '), reprints.length ? why : undefined].filter(Boolean).join(' · '),
   )
   return { printedAt }
 }

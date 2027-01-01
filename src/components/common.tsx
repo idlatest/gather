@@ -53,6 +53,7 @@ export type ContextValue = {
   station: Station
   admin: boolean
   manageCare: boolean
+  composeFor?: (ids: string[]) => void
   go: (page: Page, eventId?: string) => void
   open: (panel: Panel) => void
   close: () => void

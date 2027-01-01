@@ -12,6 +12,15 @@ From the installed project, run `npm run pilot`. This creates a fictional church
 2. Create the historical services and follow the [attendance import guide](history-import.md). Reconcile a recorded arrival and a missing time. Review the same file again and confirm the previously saved visits appear as existing. Compare service totals and the activity log.
 3. Test **Messages** with an adult who opted in, another who declined and a shared family phone. Verify exclusions, save a rehearsal and confirm that the provider is disabled. Check an attendance officer cannot open this screen. Review the [gateway procedure](messaging.md) before enabling any external communication.
 
+## Rehearse the new workflows
+
+1. In **Members**, give a fictional student a flexible period and add a distant member. Confirm that a recorded visit still appears in the register and a missed local service does not prompt an absence alert.
+2. Select a mix of printed and unprinted cards. Review the selection, cancel a print, and verify the ledger stays unchanged. Confirm a successful print, record collection, replace a lost credential and verify the old code fails on a refreshed desk.
+3. Give a service a planning target. Count unregistered visitors separately, sync all desks and compare confirmed attendance with the physical count. Review discrepancies before closing. Submit a correction from an officer account and verify an administrator can resolve it.
+4. In **Reports → Compare**, save a view, change the period and compare the Excel file with the on-screen totals. Select people across two filters. Verify the follow-up officer receives only their assigned cases and check **Activity log** for the export.
+5. Open [member self-service](portal.md) with a linked test account. Request a protected profile change, verify the original record stays unchanged and review the request as an administrator. Check that withdrawing an announcement removes it from the refreshed portal.
+6. In **Administration → Security & recovery**, review permissions and revoke a second test session after its desk has synced. Rehearse an isolated restore and record the evidence. Keep live gateways and phone activation off during recovery.
+
 ## Prepare the team
 
 - **System administrator** — Test the HTTPS deployment and a backup restore. Assign each operator their own account. Confirm that department leaders see only their unit, members see only their own profile and care officers see only assigned work. Verify that attendance officers cannot edit profiles or view pastoral outcomes.

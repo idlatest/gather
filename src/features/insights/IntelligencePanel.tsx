@@ -1,3 +1,4 @@
+import { useReportExport } from './useReportExport'
 import { isEnabled } from '../../../shared/organization'
 import { useState } from 'react'
 import { ArrowRight, Download, MessagesSquare } from 'lucide-react'
@@ -328,6 +329,7 @@ function Comparison({ report }: Data) {
 
 export function IntelligencePanel({ report, onAsk }: Props) {
   const { data, manageCare, church } = useChurch()
+  const { busy, run } = useReportExport('Intelligence', report)
   if (!manageCare || !['admin', 'system', 'pastor'].includes(data.user.role)) return null
   return (
     <section className="intelligence-panel" aria-label="Church intelligence">
@@ -338,11 +340,14 @@ export function IntelligencePanel({ report, onAsk }: Props) {
           Ask about trends
         </Button>
         <Button
+          disabled={busy}
           onClick={() =>
-            download(
-              'intelligence-' + report.today + '.txt',
-              intelligenceText(report, church, data.orgSettings),
-              'text/plain;charset=utf-8',
+            void run('Text', 1, () =>
+              download(
+                'intelligence-' + report.today + '.txt',
+                intelligenceText(report, church, data.orgSettings),
+                'text/plain;charset=utf-8',
+              ),
             )
           }
         >

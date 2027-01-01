@@ -1,9 +1,11 @@
 import { hasUnit, isEnabled, unitNameKey, unitNames } from '../../shared/organization'
 import { scheduledImport } from '../../shared/history-import'
 import { orgKinds, type Bootstrap, type CheckIn, type Member, type Service } from '../../shared/types'
-import { displayTime, eligible, fullName, nameWithMiddle, today } from './analytics'
+import { displayTime, expectedAttendance, fullName, nameWithMiddle, today } from './analytics'
 import { ageBand } from './participation'
 import { arrivalTimes } from './report-charts'
+import { difference, registerLabel } from '../../shared/reconciliation'
+import { serviceForDesk } from '../../shared/schedules'
 
 export const canReport = (data: Bootstrap) =>
   ['system', 'admin', 'pastor', 'leader'].includes(data.user.role)
@@ -27,6 +29,7 @@ export function filterRegister(rows: RegisterEntry[], filter: RegisterFilter) {
   return rows.filter((row) => {
     if (filter.zone && filter.zone !== row.zone) return false
     if (filter.committee && !row.committees.includes(filter.committee)) return false
+    if (filter.status === 'attendees' && !row.method) return false
     if (filter.status === 'present' && row.status !== 'Present') return false
     if (filter.status === 'visitors' && row.status !== 'Visitor') return false
     if (filter.status === 'absent' && row.method) return false
@@ -63,6 +66,31 @@ function distribution(title: string, values: string[]) {
   return { title, counts: [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b)) }
 }
 
+// Each count compares directly with the same goal. The physical headcount
+// already includes everyone present, including people with a check-in.
+function attendancePlan(goal: number, confirmed: number, physical?: number) {
+  function actual(label: string, count: number) {
+    const delta = count - goal
+    const rounded = Math.round((count * 100) / goal)
+    const percent =
+      count > 0 && !rounded
+        ? '<1%'
+        : rounded === 100 && delta
+          ? delta < 0
+            ? '>99%'
+            : '>100%'
+          : rounded + '%'
+    return { label, count, delta, percent }
+  }
+  return {
+    goal,
+    actuals: [
+      actual('Confirmed check-ins', confirmed),
+      ...(physical !== undefined ? [actual('Physical headcount', physical)] : []),
+    ],
+  }
+}
+
 // Use the server-scoped snapshot, never the desk's optimistic list of arrivals.
 export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = [], day = today()) {
   const service = data.events.find((s) => s.id === id && s.date <= day)
@@ -83,7 +111,8 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
   const waiting = pending.some((r) => r.eventId === id)
   const attendees = people.filter((m) => records.has(m.id))
   const roster = unitRoster(data, service)
-  const missing = service.date === day ? 'Not checked in' : 'Absent'
+  const provisional = service.date === day && service.register?.status !== 'closed'
+  const missing = provisional ? 'Not checked in' : 'Absent'
   const unavailable = !attendees.length
     ? 'No confirmed check-ins. Absences cannot be determined.'
     : waiting
@@ -97,7 +126,13 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
     absent = 0
   for (const m of people) {
     const record = records.get(m.id)
-    if (!record && (unavailable || !eligible(m) || m.registrationDate > service.date || !roster?.(m)))
+    if (
+      !record &&
+      (unavailable ||
+        !expectedAttendance(m, service.date) ||
+        m.registrationDate > service.date ||
+        !roster?.(m))
+    )
       continue
     const firstVisit = data.priorVisitorRegistrations?.[m.id]
     const visitor =
@@ -159,9 +194,25 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
     }
   }
   const scope = leader ? 'Assigned unit · ' + user.unit : 'Church-wide'
+  const counts = leader ? undefined : service.register?.counts
+  const status = registerLabel(service, day)
   const notes = [
     'Confirmed check-ins only. Sync all stations before sharing.',
-    ...(service.date === day ? ['Today’s figures are provisional.'] : []),
+    ...(provisional ? ['Today’s figures are provisional.'] : []),
+    ...(counts
+      ? [
+          status +
+            ' · Physical headcount ' +
+            counts.physical +
+            ' · Unregistered visitors ' +
+            counts.unregisteredVisitors +
+            ' · Other anonymous ' +
+            counts.anonymous +
+            ' · Difference ' +
+            difference(counts, total) +
+            '. Headcount additions are separate from confirmed check-ins.',
+        ]
+      : []),
     unavailable ||
       'Missing check-ins use current eligible members registered by the service date' +
         (service.type === 'Unit' ? ' in the selected unit.' : '.'),
@@ -170,7 +221,13 @@ export function serviceReport(data: Bootstrap, id: string, pending: CheckIn[] = 
       : []),
   ]
   return {
-    service,
+    service: leader ? serviceForDesk(service) : service,
+    plan:
+      !leader && service.attendanceTarget
+        ? attendancePlan(service.attendanceTarget, total, counts?.physical)
+        : undefined,
+    counts,
+    status,
     scope,
     rows,
     breakdowns,
@@ -196,6 +253,7 @@ export type ServiceReport = NonNullable<ReturnType<typeof serviceReport>>
 export function registerOptions(report: ServiceReport) {
   return {
     all: 'All entries',
+    attendees: 'Total present',
     present: 'Members present',
     absent: report.missing === 'Absent' ? 'Members absent' : report.missing,
     visitors: 'Visitors',
@@ -231,6 +289,24 @@ export function serviceSheets(report: ServiceReport, church: string, filter: Reg
         ['Type', service.type],
         ...(service.unit ? [['Unit', service.unit]] : []),
         ['Scope', scope],
+        ['Register status', report.status],
+        ...(report.plan
+          ? [
+              ['Attendance target', report.plan.goal],
+              ...report.plan.actuals.flatMap(({ label, delta, percent }) => [
+                [label + ' minus target', delta],
+                [label + ' as share of target', percent],
+              ]),
+            ]
+          : []),
+        ...(report.counts
+          ? [
+              ['Physical headcount', report.counts.physical],
+              ['Unregistered visitors', report.counts.unregisteredVisitors],
+              ['Other anonymous attendees', report.counts.anonymous],
+              ['Unreconciled difference', difference(report.counts, total)],
+            ]
+          : []),
         ['Total present', total],
         ['Members present', members],
         ['Visitors', visitors],

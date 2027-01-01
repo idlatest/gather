@@ -1,4 +1,5 @@
 import { acceptingDesk } from './stations'
+import { serviceInput } from './schedules'
 import { sameSlot } from '../shared/schedules'
 import { departed } from '../shared/types'
 import { randomUUID } from 'node:crypto'
@@ -26,23 +27,50 @@ const batch = z.object({ userId: text, records: z.array(z.unknown()).min(1).max(
 
 export async function createEvent(sql: Query, user: User, body: unknown) {
   ensure(isAdmin(user), 'Not authorized', 403)
-  const data = z
-    .object({
-      name: text,
-      date: z.iso.date(),
-      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-      type: z.enum(['Sunday', 'Midweek', 'Special', 'Unit']),
-      unit: text.optional(),
-    })
-    .strict()
-    .parse(body)
+  const data = serviceInput.parse(body)
   ensure(data.type !== 'Unit' || data.unit, 'Specify a unit')
   const event = { ...data, id: randomUUID() }
   const all = await rows<Service>(sql, 'SELECT data FROM events')
   ensure(!all.some((e) => sameSlot(e, data)), 'A service with this name and time already exists', 409)
   await sql.run('INSERT INTO events (id,data) VALUES (?,?)', [event.id, JSON.stringify(event)])
-  await audit(sql, user, 'Service created', event.name + ' · ' + event.date)
+  await audit(
+    sql,
+    user,
+    'Service created',
+    [event.name, event.date, event.attendanceTarget && 'Attendance target ' + event.attendanceTarget]
+      .filter(Boolean)
+      .join(' · '),
+  )
   return event
+}
+
+async function saveRequest(sql: Query, user: User, request: CorrectionRequest) {
+  const { id, memberId, eventId, action, reason, at } = request
+  const inserted = await sql.run(
+    'INSERT INTO correction_requests (id,member_id,event_id,kind,requested_at,data) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING',
+    [id, memberId, eventId, action, at, JSON.stringify(request)],
+  )
+  if (!inserted && request.lateScan) {
+    // Two offline desks or an existing manual request can describe one visit.
+    const [pending] = await rows<CorrectionRequest>(
+      sql,
+      'SELECT data FROM correction_requests WHERE event_id=? AND member_id=? AND kind=? AND resolution IS NULL',
+      [eventId, memberId, action],
+    )
+    ensure(pending, 'Unable to locate the pending check-in.', 409)
+    if (!pending.lateScan)
+      await sql.run('UPDATE correction_requests SET data=? WHERE id=?', [
+        JSON.stringify({
+          ...pending,
+          lateScan: request.lateScan,
+          reason: pending.reason + ' · ' + reason,
+        }),
+        pending.id,
+      ])
+    return
+  }
+  ensure(inserted === 1, 'A matching correction is already awaiting review', 409)
+  await audit(sql, user, 'Correction requested', [action, memberId, eventId, reason, id].join(' · '))
 }
 
 async function recordScan(sql: Query, user: User, input: CheckIn): Promise<SyncResult> {
@@ -104,6 +132,21 @@ async function recordScan(sql: Query, user: User, input: CheckIn): Promise<SyncR
       return reject('Attendance was corrected after this scan')
     if ((await sql.all('SELECT id FROM attendance WHERE id=?', [id])).length)
       return reject('Check-in reference already used')
+    if (event.register?.status === 'closed') {
+      // A disconnected desk could not know about the closure. Store its validated
+      // observation for approval, without credentials, before acknowledging sync.
+      await saveRequest(sql, user, {
+        id: randomUUID(),
+        memberId,
+        eventId,
+        action: 'add',
+        by: user.name,
+        at: new Date().toISOString(),
+        lateScan: record,
+        reason: 'Late ' + record.method + ' check-in after register closure · ' + record.at,
+      })
+      return reject('Register closed. Check-in saved for administrator review.')
+    }
     await saveAttendance(sql, record)
     await audit(sql, user, 'Check-in', [memberId, eventId, record.method, record.station].join(' · '))
   }
@@ -181,7 +224,7 @@ export async function dismissCorrection(sql: Query, user: User, requestId: strin
 }
 
 export async function correct(sql: Query, user: User, body: unknown) {
-  ensure(isAdmin(user) || user.role === 'attendance', 'Not authorized', 403)
+  ensure(isAdmin(user) || user.role === 'attendance' || user.role === 'member', 'Not authorized', 403)
   const data = z
     .object({
       attendanceId: id.optional(),
@@ -194,13 +237,16 @@ export async function correct(sql: Query, user: User, body: unknown) {
     .strict()
     .parse(body)
   const { memberId, eventId, action, requestId } = data
+  if (user.role === 'member') ensure(user.memberId === memberId && !requestId, 'Not authorized', 403)
   ensure(
     action === 'remove' || !data.attendanceId,
     'An added check-in cannot reference an existing record',
   )
+  let lateScan: CheckIn | undefined
   if (requestId) {
     ensure(isAdmin(user), 'Not authorized', 403)
     const request = await pendingRequest(sql, requestId)
+    lateScan = request.lateScan
     ensure(
       request.memberId === memberId &&
         request.eventId === eventId &&
@@ -210,10 +256,15 @@ export async function correct(sql: Query, user: User, body: unknown) {
       409,
     )
   }
-  await lookupMember(sql, memberId)
+  const { profile } = await lookupMember(sql, memberId)
   const [service] = await rows<Service>(sql, 'SELECT data FROM events WHERE id=?', [eventId])
   ensure(service, 'Service not found', 404)
   ensure(service.date <= lagosDay(), 'Cannot correct attendance before the service day')
+  if (user.role === 'member' && action === 'add')
+    ensure(
+      service.date >= profile.registrationDate,
+      'Ask an administrator to review attendance before registration.',
+    )
   const [existing] = await rows<CheckIn>(
     sql,
     'SELECT data FROM attendance WHERE event_id=? AND member_id=? AND voided=0',
@@ -227,7 +278,7 @@ export async function correct(sql: Query, user: User, body: unknown) {
       409,
     )
   const detail = [action, memberId, eventId, data.reason].join(' · ')
-  if (!isAdmin(user)) {
+  if (!isAdmin(user) || (service.register?.status === 'closed' && !requestId)) {
     const request: CorrectionRequest = {
       id: randomUUID(),
       memberId,
@@ -238,21 +289,19 @@ export async function correct(sql: Query, user: User, body: unknown) {
       by: user.name,
       at: new Date().toISOString(),
     }
-    const inserted = await sql.run(
-      'INSERT INTO correction_requests (id,member_id,event_id,kind,requested_at,data) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING',
-      [request.id, memberId, eventId, action, request.at, JSON.stringify(request)],
-    )
-    ensure(inserted === 1, 'A matching correction is already awaiting review', 409)
-    await audit(sql, user, 'Correction requested', detail + ' · ' + request.id)
+    await saveRequest(sql, user, request)
     return { requested: true }
   }
-  const key = existing?.id ?? randomUUID()
+  const key = existing?.id ?? lateScan?.id ?? randomUUID()
   if (action === 'remove') {
     await sql.run('UPDATE attendance SET voided=1 WHERE id=?', [key])
     await sql.run(
       'INSERT INTO removals (member_id,event_id,removed_at) VALUES (?,?,?) ON CONFLICT(event_id,member_id) DO UPDATE SET removed_at=excluded.removed_at',
       [memberId, eventId, new Date().toISOString()],
     )
+  } else if (lateScan) {
+    await saveAttendance(sql, lateScan)
+    await sql.run('UPDATE receipts SET attendance_id=?,error=NULL WHERE id=?', [key, key])
   } else {
     const time = Date.parse(service.date + 'T' + service.time + ':00+01:00')
     await saveAttendance(sql, {
@@ -265,6 +314,18 @@ export async function correct(sql: Query, user: User, body: unknown) {
     })
   }
   if (requestId) await closeRequest(sql, user, requestId, 'applied', data.reason)
+  if (service.register?.status === 'closed') {
+    // A correction never opens the desk or silently enables later scans.
+    service.register.version = (service.register.version ?? 0) + 1
+    service.register.updatedAt = new Date().toISOString()
+    await sql.run('UPDATE events SET data=? WHERE id=?', [JSON.stringify(service), eventId])
+    await audit(
+      sql,
+      user,
+      'Closed register amended',
+      [eventId, 'v' + service.register.version, requestId, data.reason].join(' · '),
+    )
+  }
   await audit(sql, user, 'Attendance corrected', [detail, key, requestId].filter(Boolean).join(' · '))
   return { requested: false }
 }

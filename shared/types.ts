@@ -82,6 +82,7 @@ export type Member = {
   id: string
   // Issued by Gather. Older offline snapshots may only contain the internal id.
   publicId?: string
+  attendanceExpectation?: { mode: 'regular' | 'flexible'; from?: string; until?: string }
   profileVersion?: number
   firstName: string
   surname: string
@@ -129,7 +130,10 @@ export type Member = {
 export function departed(m: Pick<Member, 'status'>) {
   return m.status === 'Transferred' || m.status === 'Exited'
 }
-export type MemberInput = Omit<Member, 'id' | 'publicId' | 'qrHash' | 'profileVersion'> & {
+export type MemberInput = Omit<
+  Member,
+  'id' | 'publicId' | 'qrHash' | 'profileVersion' | 'attendanceExpectation'
+> & {
   reason?: string
   duplicateOverrideReason?: string
 }
@@ -146,6 +150,8 @@ export type DeskStatus = Desk & {
   pending: number
 }
 export type Service = {
+  attendanceTarget?: number
+  register?: import('./reconciliation').Register
   seriesId?: string
   frequency?: 'weekly' | 'fortnightly' | 'monthly'
   id: string
@@ -211,6 +217,7 @@ export type Task = {
 }
 export type Audit = { at: string; by: string; action: string; detail: string }
 export type CorrectionRequest = {
+  lateScan?: CheckIn
   id: string
   memberId: string
   eventId: string
@@ -224,10 +231,14 @@ export type Bootstrap = {
   user: User
   workspace?: Workspace
   desk?: Desk
+  directEditsDisabled?: boolean
+  portalPending?: number
+  notices?: import('./notices').Notice[]
   units?: OrgUnit[]
   orgSettings?: OrgSettings
   branding?: Branding
   photoVersions?: Record<string, string>
+  cardDistribution?: Record<string, import('./distribution').Handoff>
   cardPrints?: Record<string, string>
   memberAddedAt?: Record<string, string>
   contactEligibility?: Record<string, boolean>

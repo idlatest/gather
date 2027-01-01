@@ -1,4 +1,5 @@
 import { departed } from '../../shared/types'
+import { serviceForDesk } from '../../shared/schedules'
 import { openDB, type DBSchema } from 'idb'
 import type { Bootstrap, CheckIn, SyncResult } from '../../shared/types'
 
@@ -143,7 +144,7 @@ function roster(data: Bootstrap): Bootstrap {
       status: m.status,
       department: m.department,
     })),
-    events: data.events,
+    events: data.events.map(serviceForDesk),
     attendance: data.attendance.filter((row) => todayIds.has(row.eventId)).map(publicRecord),
     tasks: [],
     officers: [],
@@ -254,6 +255,7 @@ export async function recordCheckIn(
     if (data.desk?.paused) throw new Error('Station paused. Contact an administrator.')
     const event = data.events.find((item) => item.id === eventId)
     if (!event) throw new Error('Choose an available service.')
+    if (event.register?.status === 'closed') throw new Error('Register closed. Request a correction.')
     const now = new Date()
     if (event.date !== lagosDay.format(now))
       throw new Error('Only today’s services are open for check-in.')

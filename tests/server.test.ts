@@ -179,9 +179,9 @@ test('confidence checks enforce identity conflicts on registration and edits wit
   const privateError = await self.patch(
     'members/' + id,
     { ...profile, phone: original.phone, reason: 'Changed number' },
-    409,
+    403,
   )
-  assert.equal(privateError.error, 'Contact an administrator to check for duplicates')
+  assert.doesNotMatch(privateError.error, /COC-|CH-|duplicate|Tosin/)
 })
 
 test('consent, normalization, member edits and self-service authorization', async (t) => {
@@ -214,7 +214,15 @@ test('consent, normalization, member edits and self-service authorization', asyn
   const { id, publicId, qrHash, ...profile } = own.members[0]!
   await self.get('members/' + id + '/card')
   await self.patch('members/' + id, { ...profile, status: 'On Leave', reason: 'testing' }, 403)
-  await self.patch('members/' + id, { ...profile, phone: '08000009999', reason: 'Number changed' })
+  await self.patch('members/' + id, { ...profile, phone: '08000009999', reason: 'Number changed' }, 403)
+  await self.post('portal/requests', {
+    kind: 'Profile correction',
+    field: 'phone',
+    value: '08000009999',
+  })
+  const [request] = await admin.get('portal/requests')
+  assert.equal((await self.snapshot()).members[0].phone, profile.phone)
+  await admin.post('portal/requests/' + request.id + '/decision', { approve: true, verified: true })
   const updated = (await self.snapshot()).members[0]
   assert.equal(updated.phone, '08000009999')
   assert.equal(updated.publicId, publicId)

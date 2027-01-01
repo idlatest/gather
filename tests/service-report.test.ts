@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
 import type { Bootstrap, CheckIn, Member } from '../shared/types'
+import type { ContextValue } from '../src/components/common'
 import { csv } from '../src/lib/analytics'
 import { filterRegister, initialFilter, serviceReport, serviceSheets } from '../src/lib/service-report'
 
@@ -118,6 +120,41 @@ test('provisional, pending and unrecorded services cannot turn missing scans int
   assert.match(empty.unavailable, /No confirmed check-ins/)
 })
 
+test('attendance targets compare two independent actuals, including zero, and stay out of unit reports', () => {
+  const data = fixture()
+  const read = () => serviceReport(data, 'morning', [], after)!
+  const summary = () =>
+    Object.fromEntries(serviceSheets(read(), 'Church', { ...initialFilter, status: 'summary' })[0].rows)
+  assert.equal(read().plan, undefined)
+  assert(!('Attendance target' in summary()))
+  data.events[0].attendanceTarget = 4
+  assert.equal(read().plan?.actuals.length, 1)
+  assert.equal(summary()['Attendance target'], 4)
+  assert.equal(summary()['Confirmed check-ins minus target'], -2)
+  assert.equal(summary()['Confirmed check-ins as share of target'], '50%')
+  data.events[0].register = {
+    status: 'closed',
+    counts: { physical: 5, unregisteredVisitors: 2, anonymous: 1 },
+  }
+  data.user.role = 'pastor'
+  const report = read()
+  assert.deepEqual(report.plan?.actuals, [
+    { label: 'Confirmed check-ins', count: 2, delta: -2, percent: '50%' },
+    { label: 'Physical headcount', count: 5, delta: 1, percent: '125%' },
+  ])
+  assert.equal(summary()['Physical headcount minus target'], 1)
+  assert.equal(summary()['Physical headcount as share of target'], '125%')
+  data.user.role = 'leader'
+  data.user.unit = 'Choir'
+  assert.equal(read().plan, undefined)
+  assert(!('attendanceTarget' in read().service))
+  assert(!('Attendance target' in summary()))
+  data.user.role = 'admin'
+  data.events[0].register.counts = { physical: 0, unregisteredVisitors: 0, anonymous: 0 }
+  assert.equal(summary()['Physical headcount minus target'], -4)
+  assert.equal(summary()['Physical headcount as share of target'], '0%')
+})
+
 test('a visitor who joined later remains a visitor on the earlier register', () => {
   const data = fixture()
   data.members.push(member('Converted', { registrationDate: after, registrationType: 'New Member' }))
@@ -131,6 +168,87 @@ test('a visitor who joined later remains a visitor on the earlier register', () 
   )
   assert.equal(report.visitors, 2)
   assert.equal(report.members, 1)
+})
+
+test('service counts focus the matching register and open profiles by public number', async (t) => {
+  const { window } = new JSDOM('<body/>', { url: 'http://localhost/' })
+  Object.assign(globalThis, { window, document: window.document, HTMLElement: window.HTMLElement })
+  const { createElement: h } = await import('react')
+  const { render, screen, cleanup, fireEvent, within, waitFor } = await import('@testing-library/react')
+  const { WorkspaceContext } = await import('../src/components/common')
+  const { default: ServiceReportPanel } = await import('../src/features/insights/ServiceReportPanel')
+  t.after(() => {
+    cleanup()
+    window.close()
+  })
+
+  const data = fixture()
+  data.members[2].zone = 'North'
+  data.events[0].attendanceTarget = 4
+  data.events[0].register = {
+    status: 'closed',
+    counts: { physical: 4, unregisteredVisitors: 2, anonymous: 0 },
+  }
+  data.members[2].committee = 'Welcome'
+  const open = t.mock.fn()
+  const value = {
+    data,
+    station: { data, pending: [] },
+    open,
+    notify: t.mock.fn(),
+  } as unknown as ContextValue
+  render(h(WorkspaceContext.Provider, { value }, h(ServiceReportPanel, { serviceId: 'morning' })))
+  const target = screen.getByRole('region', { name: 'Attendance target' })
+  within(target).getByText('2 of 4 · 50%')
+  within(target).getByText('4 of 4 · 100%')
+  within(target).getByText('Target met')
+  const status = screen.getByLabelText('Register status') as HTMLSelectElement
+  const zone = screen.getByLabelText('Register zone') as HTMLSelectElement
+  const search = screen.getByLabelText('Search register') as HTMLInputElement
+  const select = (name: RegExp) => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    assert.equal(
+      window.document.activeElement,
+      screen.getByRole('heading', { name: 'Attendance register' }),
+    )
+    return within(screen.getByRole('table'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.querySelector('td')?.textContent)
+  }
+  const ada = 'Ada Eno ExampleCOC-4827-KM'
+  const jo = 'Jo Example'
+  fireEvent.change(search, { target: { value: 'missing' } })
+  fireEvent.change(zone, { target: { value: 'North' } })
+  assert.deepEqual(select(/^Total present · 2/), [ada, jo])
+  assert.equal(status.value, 'attendees')
+  assert.equal(search.value, '')
+  assert.equal(zone.value, '')
+  assert.deepEqual(select(/^Zone · North · 1/), [ada])
+  assert.deepEqual(select(/^Committee · Welcome · 2/), [ada, jo])
+  assert.deepEqual(select(/^Committee · Music · 1/), [ada])
+  assert.deepEqual(select(/^Visitors · 1/), [jo])
+  assert.deepEqual(select(/^Absent · 1/), ['Tunde Example'])
+  assert.deepEqual(select(/^Members present · 1/), [ada])
+  fireEvent.click(screen.getByRole('button', { name: /View profile for Ada/ }))
+  assert.deepEqual(open.mock.calls[0].arguments, [{ type: 'member', member: data.members[0] }])
+  assert.equal(screen.queryByRole('button', { name: /Age group|Gender/ }), null)
+  fireEvent.change(status, { target: { value: 'summary' } })
+  assert.equal(screen.queryByRole('table'), null)
+  assert.equal(screen.queryByRole('button', { name: /View in attendance register/ }), null)
+  assert.doesNotMatch(window.document.body.textContent!, /Example|internal-|Private|COC-/)
+  const print = t.mock.method(window, 'print', () => {})
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/reports/exports')
+    assert.deepEqual(JSON.parse(init.body as string), {
+      report: 'Service attendance',
+      format: 'Print',
+      count: 0,
+    })
+    return Response.json({ ok: true })
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Print or save PDF' }))
+  await waitFor(() => assert.equal(print.mock.callCount(), 1))
 })
 
 test('exports filter the register, preserve service totals and exclude private fields and CSV formulas', () => {

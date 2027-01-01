@@ -1,6 +1,14 @@
+import { useReportExport } from './insights/useReportExport'
 import { isEnabled } from '../../shared/organization'
 import { labels, unitKinds } from './organization/directory'
-import { participationBreakdown } from '../lib/participation'
+import { ReportPeople } from './insights/ReportPeople'
+import {
+  periodAttendance,
+  participationBreakdown,
+  participationGroups,
+  participationRows,
+  retentionPeople,
+} from '../lib/participation'
 import { compareCheckIns } from '../lib/report-charts'
 import { CheckInComparison } from './insights/ReportCharts'
 import { needsAcknowledgement } from '../../shared/care'
@@ -9,6 +17,7 @@ import {
   MessagesSquare,
   ChartColumn,
   ChartSpline,
+  Columns3,
   Activity,
   ClipboardList,
   FileText,
@@ -31,10 +40,12 @@ import {
   displayDate,
   displayTime,
   download,
-  eligible,
+  expectedAttendance,
+  engagementSegment,
   eventOrder,
   membershipId,
   pct,
+  segments,
   today,
   visitorReturn,
   dayOffset,
@@ -42,6 +53,7 @@ import {
 import { Trend, Engagement } from './Overview'
 
 const Briefing = lazy(() => import('./Briefing').then((m) => ({ default: m.Briefing })))
+const ComparePanel = lazy(() => import('./insights/ComparePanel'))
 const ServiceReportPanel = lazy(() => import('./insights/ServiceReportPanel'))
 const IntelligencePanel = lazy(() =>
   import('./insights/IntelligencePanel').then((m) => ({ default: m.IntelligencePanel })),
@@ -59,6 +71,7 @@ const LeadershipPanel = lazy(() =>
 const views = [
   { key: '', label: 'Participation', icon: ChartColumn },
   { key: 'service', label: 'Service attendance', icon: ClipboardList },
+  { key: 'compare', label: 'Compare', icon: Columns3 },
   { key: 'engagement', label: 'Engagement', icon: Activity },
   { key: 'retention', label: 'Retention', icon: Users },
   { key: 'leadership', label: 'Leadership', icon: FileText },
@@ -102,6 +115,8 @@ export function Reports({ section = '', serviceId }: { section?: string; service
       <Suspense fallback={<p role="status">Opening report…</p>}>
         {selected === 'service' ? (
           <ServiceReportPanel serviceId={serviceId} />
+        ) : selected === 'compare' ? (
+          <ComparePanel />
         ) : selected === 'engagement' ? (
           <EngagementPanel data={data} stats={stats} />
         ) : selected === 'retention' ? (
@@ -174,11 +189,12 @@ function Participation() {
     .sort(eventOrder)
   const current = services.filter((s) => s.date >= start),
     prior = services.filter((s) => s.date < start)
-  const count = (rows: typeof services) =>
-    rows.reduce((n, s) => n + (stats.confirmedByEvent.get(s.id)?.size || 0), 0)
-  const present = new Set(current.flatMap((s) => [...(stats.confirmedByEvent.get(s.id) ?? [])]))
-  const previousPresent = new Set(prior.flatMap((s) => [...(stats.confirmedByEvent.get(s.id) ?? [])]))
-  const all = data.members.filter((m) => eligible(m) && m.registrationDate <= end)
+  const { visits: present, count: currentCount } = periodAttendance(current, stats.confirmedByEvent)
+  const { visits: previousPresent, count: previousCount } = periodAttendance(
+    prior,
+    stats.confirmedByEvent,
+  )
+  const all = data.members.filter((m) => expectedAttendance(m, end) && m.registrationDate <= end)
   const attending = all.filter((m) => present.has(m.id))
   const breakdown = participationBreakdown(all, kind, end, present, previousPresent)
   const returning = visitorReturn(data)
@@ -187,18 +203,58 @@ function Participation() {
   const escalated = stats.open.filter((task) => task.escalation).length
   const awaiting = stats.open.filter(needsAcknowledgement).length
   const joined = all.filter((m) => m.registrationType === 'New Member' && m.registrationDate >= start)
-  const previousCount = count(prior),
-    currentCount = count(current)
+  const joinedAttending = joined.filter((m) => present.has(m.id)).length
   const recorded = (list: typeof services) => list.filter((s) => stats.confirmedByEvent.has(s.id)).length
   const coverage = (list: typeof services) =>
     recorded(list) + ' of ' + list.length + ' services recorded'
+  const range = (from: string, to: string) =>
+    displayDate(from, true) + ' – ' + displayDate(to, true) + ' · ' + type
+  const currentRange = range(start, end)
+  const previousRange = range(previous, dayOffset(start, -1))
+  const metrics = [
+    {
+      title: 'Check-ins',
+      value: currentCount,
+      hint: coverage(current),
+      context: currentRange + ' · ' + currentCount + ' check-ins',
+      people: () => participationRows(data.members, present),
+      disabled: !currentCount,
+    },
+    {
+      title: 'Previous period',
+      value: previousCount,
+      hint: coverage(prior),
+      context: previousRange + ' · ' + previousCount + ' check-ins',
+      people: () => participationRows(data.members, previousPresent),
+      disabled: !previousCount,
+    },
+    {
+      title: 'Participation',
+      value: currentCount ? pct(attending.length, all.length) : '—',
+      hint: attending.length + ' of ' + all.length + ' eligible members',
+      context: currentRange,
+      people: () => participationRows(all, present, true),
+      initial: 'Attended',
+      disabled: !currentCount || !all.length,
+    },
+    {
+      title: 'New members attending',
+      value: joinedAttending,
+      hint: joined.length + ' joined',
+      context: currentRange,
+      people: () => participationRows(joined, present, true),
+      initial: 'Attended',
+      disabled: !joined.length,
+    },
+  ]
+  const exporter = useReportExport('Participation', [start, end, type, group].join('|'))
   const rows = [
     ['Reporting period', start, end, type],
-    ['Total check-ins', count(current)],
+    ['Total check-ins', currentCount],
     ['Previous period', previous, dayOffset(start, -1), type],
-    ['Previous period check-ins', count(prior)],
+    ['Previous period check-ins', previousCount],
     ['Eligible members reached', attending.length, all.length],
-    ['New members attending', joined.filter((m) => present.has(m.id)).length, joined.length],
+    ['New members attending', joinedAttending, joined.length],
     [],
     [group, 'Attended', 'Previously attended', 'Eligible', 'Rate'],
     ...breakdown.map(([unit, value]) => [
@@ -254,7 +310,13 @@ function Participation() {
               <option key={t}>{t}</option>
             ))}
           </select>
-          <ExportButton onClick={() => download('attendance-' + end + '.csv', csv(rows))} />
+          <ExportButton
+            onClick={() =>
+              void exporter.run('CSV', breakdown.length + current.length, () =>
+                download('attendance-' + end + '.csv', csv(rows)),
+              )
+            }
+          />
         </div>
         <p className="report-range">
           {displayDate(start, true)} – {displayDate(end, true)} · Compared with{' '}
@@ -262,25 +324,12 @@ function Participation() {
           {end === today() ? ' · Today is still in progress.' : ''}
         </p>
         <div className="report-metrics">
-          {[
-            ['Check-ins', currentCount, coverage(current)],
-            ['Previous period', previousCount, coverage(prior)],
-            [
-              'Participation',
-              currentCount ? pct(attending.length, all.length) : '—',
-              attending.length + ' of ' + all.length + ' eligible members',
-            ],
-            [
-              'New members attending',
-              joined.filter((m) => present.has(m.id)).length,
-              joined.length + ' joined',
-            ],
-          ].map(([key, value, hint]) => (
-            <div key={key}>
-              <span>{key}</span>
-              <h1>{value}</h1>
+          {metrics.map(({ title, value, hint, ...props }) => (
+            <ReportPeople key={title} title={title} label={[title, value, hint].join(' ')} {...props}>
+              <span>{title}</span>
+              <strong>{value}</strong>
               <small>{hint}</small>
-            </div>
+            </ReportPeople>
           ))}
         </div>
         <CheckInComparison
@@ -312,9 +361,36 @@ function Participation() {
               {breakdown.map(([unit, totals]) => (
                 <tr key={unit}>
                   <td>{unit}</td>
-                  <td>{totals.present}</td>
-                  <td>{previousCount ? totals.previous : '—'}</td>
-                  <td>{totals.total}</td>
+                  {(
+                    [
+                      ['Attended', totals.present, present],
+                      ['Previous', previousCount ? totals.previous : null, previousPresent],
+                      ['Eligible', totals.total, present],
+                    ] as const
+                  ).map(([column, value, visits]) => (
+                    <td key={column}>
+                      {value ? (
+                        <ReportPeople
+                          title={unit + ' · ' + column}
+                          label={[unit, column, value].join(' ')}
+                          context={column === 'Previous' ? previousRange : currentRange}
+                          people={() =>
+                            participationRows(
+                              all.filter((member) =>
+                                participationGroups(member, kind, end).includes(unit),
+                              ),
+                              visits,
+                              column === 'Eligible',
+                            )
+                          }
+                        >
+                          {value}
+                        </ReportPeople>
+                      ) : (
+                        (value ?? '—')
+                      )}
+                    </td>
+                  ))}
                   <td>
                     <progress value={totals.present} max={totals.total} />{' '}
                     {currentCount ? pct(totals.present, totals.total) : '—'}
@@ -327,8 +403,8 @@ function Participation() {
         <p className="footnote">
           Each member counts once per group. Someone in two groups appears in both rows and once in the
           church total. Eligibility uses current membership and unit assignments, excluding leave,
-          transfers and visitors. A dash indicates missing attendance data. Check service coverage before
-          interpreting changes.
+          transfers, visitors and people with flexible attendance. A dash indicates missing attendance
+          data. Check service coverage before interpreting changes.
         </p>
       </section>
       <section className="surface">
@@ -344,7 +420,26 @@ function Participation() {
                   <span>
                     {s.name} · {displayDate(s.date, true)} · {s.time}
                   </span>
-                  <b>{stats.confirmedByEvent.get(s.id)?.size || 0} present</b>
+                  <ReportPeople
+                    title={s.name}
+                    label={[
+                      s.name,
+                      displayDate(s.date, true),
+                      s.time,
+                      stats.confirmedByEvent.get(s.id)?.size || 0,
+                      'present',
+                    ].join(' ')}
+                    context={displayDate(s.date, true) + ' · ' + s.time + ' WAT'}
+                    people={() =>
+                      participationRows(
+                        data.members,
+                        periodAttendance([s], stats.confirmedByEvent).visits,
+                      )
+                    }
+                    disabled={!stats.confirmedByEvent.get(s.id)?.size}
+                  >
+                    {stats.confirmedByEvent.get(s.id)?.size || 0} present
+                  </ReportPeople>
                   <Button
                     size="sm"
                     variant="link"
@@ -361,14 +456,64 @@ function Participation() {
       <h2>Current engagement</h2>
       <div className="dash-grid">
         <Trend />
-        <Engagement />
+        <Engagement
+          renderCount={(index) => {
+            const count = stats.counts[index]
+            if (!count || !manageCare) return count
+            const segment = segments[index]
+            return (
+              <ReportPeople
+                title={segment.label + ' engagement'}
+                label={segment.label + ' ' + count}
+                context={segment.description + ' · Through ' + displayDate(stats.sundays[0].date, true)}
+                people={() =>
+                  stats.engagement
+                    .filter(
+                      (row) =>
+                        row.pattern !== 'Insufficient history' &&
+                        engagementSegment(row.pattern === 'New', row.recent) === index,
+                    )
+                    .map(({ member, recent }) => ({
+                      member,
+                      detail: recent + (recent === 1 ? ' Sunday attended' : ' Sundays attended'),
+                    }))
+                }
+              >
+                {count}
+              </ReportPeople>
+            )
+          }}
+        />
       </div>
       <section className="surface padded stack">
         <h2>All-time outcomes</h2>
         <p>
-          Of {returning.mature} first-time visitors with 30 days of recorded coverage through yesterday,{' '}
-          {returning.returned} returned on a different day within the first month (
-          {pct(returning.returned, returning.mature)}).
+          Of{' '}
+          <ReportPeople
+            title="First-time visitors"
+            label={returning.mature + ' first-time visitors'}
+            context="Complete 30-day windows through yesterday"
+            people={() =>
+              retentionPeople(data, dayOffset(today(), -1), 30, 'visitors', { scope: 'observed' })
+            }
+            disabled={!returning.mature}
+          >
+            {returning.mature}
+          </ReportPeople>{' '}
+          first-time visitors with 30 days of recorded coverage through yesterday,{' '}
+          <ReportPeople
+            title="Returning visitors"
+            label={returning.returned + ' returned'}
+            context="Complete 30-day windows through yesterday"
+            people={() =>
+              retentionPeople(data, dayOffset(today(), -1), 30, 'visitors', { scope: 'returned' })
+            }
+            disabled={!returning.returned}
+          >
+            {returning.returned}
+          </ReportPeople>{' '}
+          returned on a different day within the first month ({pct(returning.returned, returning.mature)}
+          ).
         </p>
         {manageCare && (
           <p>

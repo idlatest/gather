@@ -63,7 +63,13 @@ export async function checkServiceReport(page, data) {
   assert.equal(await first.getAttribute('aria-pressed'), 'true')
   assert.equal(await times.locator('figcaption').innerText(), await first.getAttribute('aria-label'))
   const originalMix = await mix.innerText()
-  await page.getByLabel('Register status').selectOption('present')
+  await report.getByRole('button', { name: /^Members present · / }).click()
+  assert.equal(await page.getByLabel('Register status').inputValue(), 'present')
+  const heading = report.getByRole('heading', { name: 'Attendance register', exact: true })
+  await page.waitForFunction(
+    (h) => document.activeElement === h && h.getBoundingClientRect().top < innerHeight,
+    await heading.elementHandle(),
+  )
   const search = page.getByLabel('Search register')
   await search.fill(present[0].publicId)
   await report.getByText(present[0].publicId, { exact: true }).first().waitFor()

@@ -6,6 +6,7 @@ import {
   conflicts,
   frequencies,
   frequencyLabels,
+  maxAttendanceTarget,
   maxServices,
   occurrenceDates,
   scheduleLabel,
@@ -105,23 +106,35 @@ function NewService() {
   const [when, setWhen] = useState<Timing>(() => ({ date: today(), time: '09:00' }))
   const [frequency, setFrequency] = useState<Frequency | ''>('')
   const [count, setCount] = useState('4')
+  const [target, setTarget] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const units = new Set(data.units?.filter((item) => item.kind !== 'household').map((item) => item.name))
-  const draft = { ...when, type, name: name.trim(), ...(type === 'Unit' && { unit: unit.trim() }) }
+  const draft = {
+    ...when,
+    type,
+    name: name.trim(),
+    ...(type === 'Unit' && { unit: unit.trim() }),
+    ...(target !== '' && { attendanceTarget: Number(target) }),
+  }
+  const invalidTarget =
+    target !== '' &&
+    (!Number.isInteger(Number(target)) || Number(target) < 1 || Number(target) > maxAttendanceTarget)
   const dates = frequency ? occurrenceDates(when.date, frequency, Number(count)) : [when.date]
   const blocked = conflicts(data.events, draft, dates)
   const invalid = !station.online
     ? 'Reconnect to schedule services.'
-    : frequency && when.date && when.date < today()
-      ? 'Choose today or a later date for a series.'
-      : !dates.length
-        ? 'Check the start date and total number of services.'
-        : blocked.length
-          ? 'This service already exists on ' +
-            label(blocked[0]) +
-            '. Change the time or date before saving.'
-          : ''
+    : invalidTarget
+      ? 'Choose a whole attendance target between 1 and 1,000,000 or leave it blank.'
+      : frequency && when.date && when.date < today()
+        ? 'Choose today or a later date for a series.'
+        : !dates.length
+          ? 'Check the start date and total number of services.'
+          : blocked.length
+            ? 'This service already exists on ' +
+              label(blocked[0]) +
+              '. Change the time or date before saving.'
+            : ''
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving || invalid) return
@@ -214,6 +227,29 @@ function NewService() {
           first={!!frequency}
           min={frequency ? today() : undefined}
         />
+        <div className="schedule-total">
+          <label>
+            Attendance target
+            <input
+              name="attendanceTarget"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={maxAttendanceTarget}
+              step={1}
+              value={target}
+              placeholder="Optional"
+              aria-describedby="attendance-target-help"
+              onChange={(e) => setTarget(e.target.value)}
+            />
+          </label>
+          <small id="attendance-target-help">
+            {frequency
+              ? 'Optional goal for each service in this series.'
+              : 'Optional goal for this service.'}{' '}
+            It never limits check-in.
+          </small>
+        </div>
         {frequency && (
           <>
             <div className="schedule-total">
@@ -320,6 +356,7 @@ function ManageService({ service }: { service: Service }) {
       <div className="gather-form">
         <div className="gather-field">
           <h3>{service.name}</h3>
+          {service.attendanceTarget && <small>Attendance target · {service.attendanceTarget}</small>}
           <p className="schedule-summary">
             <Clock3 size={14} />
             {[label(service.date), service.time + ' WAT', service.unit, scheduleLabel(service)]

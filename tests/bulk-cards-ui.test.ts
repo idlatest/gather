@@ -91,9 +91,10 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     setSelectedEvent() {},
   }
   const print = t.mock.method(window, 'print', () => {})
-  const requests: string[][] = []
+  type Entry = { id: string; qrHash: string; printedAt: string | null }
+  const requests: Entry[][] = []
   const confirmations: {
-    cards: { id: string; qrHash: string; printedAt: string | null }[]
+    cards: Entry[]
     previous: boolean
   }[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -102,12 +103,11 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
       return Response.json({ printedAt: '2027-01-01T11:30:10.000Z' })
     }
     assert.equal(url, '/api/cards/batch')
-    const { ids, unprintedOnly } = JSON.parse(init.body as string)
-    assert.equal(unprintedOnly, true)
-    requests.push(ids)
+    const { cards }: { cards: Entry[] } = JSON.parse(init.body as string)
+    requests.push(cards)
     if (requests.length === 2) return Response.json({ error: 'Server offline' }, { status: 503 })
     return Response.json({
-      cards: ids.map((id: string) => ({
+      cards: cards.map(({ id }) => ({
         id,
         publicId: members.find((m) => m.id === id)!.publicId,
         name: nameWithMiddle(members.find((m) => m.id === id)!),
@@ -157,7 +157,7 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     [10, 10, 1],
   )
   const card = sheets[0]!.querySelector('.bulk-card')!
-  assert.equal(requests[0]?.[0], 'CH-000001')
+  assert.deepEqual(requests[0][0], { id: members[0].id, qrHash: members[0].qrHash, printedAt: null })
   assert.equal(card.getAttribute('aria-label'), 'Membership card for COC-4827-KA')
   assert.match(card.textContent ?? '', /COC-4827-KA/)
   const printedName = (node: Element) =>
@@ -186,6 +186,9 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
     true,
   )
   click('Change selection')
+  assert.ok((screen.getByRole('button', { name: 'Prepare cards' }) as HTMLButtonElement).disabled)
+  click('Remove changed (1)')
+  assert.ok(screen.getByText('20 selected'))
   click('Clear selection')
   assert.equal(
     (screen.getByRole('button', { name: 'Prepare cards' }) as HTMLButtonElement).disabled,
@@ -220,15 +223,18 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   assert.deepEqual(confirmations[1], { cards: [entry], previous: false })
   click('Select matches')
   change('Filter by', 'registered')
-  assert.ok(screen.getByText('0 selected'))
+  assert.ok(screen.getByText('1 selected'))
+  change('From', '2024-01-02')
+  assert.ok(screen.getByText('1 selected · 1 outside filter'))
   change('From', '2024-01-01')
   change('Through', '2024-01-01')
   assert.ok(screen.getByText('21 matches'))
   assert.equal(screen.queryByLabelText('Start time'), null)
-  rerender(
-    view({ ...context, data: { ...data, cardPrints: { [entry.id]: '2026-12-31T23:30:10.000Z' } } }),
-  )
+  const printedAt = '2026-12-31T23:30:10.000Z'
+  rerender(view({ ...context, data: { ...data, cardPrints: { [entry.id]: printedAt } } }))
   assert.ok(screen.getByText('20 matches'))
+  assert.ok((screen.getByRole('button', { name: 'Prepare cards' }) as HTMLButtonElement).disabled)
+  click('Remove changed (1)')
   click('Printed 1')
   change('Through', '2026-12-31')
   assert.ok(screen.getByText('0 matches'))
@@ -237,4 +243,51 @@ test('bulk print keeps filtered selections across pages, prevents partial printi
   assert.ok(screen.getByText('Printed · 1 Jan 2027, 00:30 WAT'))
   click('Select matches')
   assert.equal(screen.queryByRole('button', { name: 'Mark already printed' }), null)
+  click('To print 20')
+  assert.ok(screen.getByText('1 selected · 1 outside filter · 1 already printed'))
+  const check = (name: RegExp) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+  fireEvent.click(check(/Emmanuel/))
+  click('All cards 21')
+  assert.ok(check(/Emmanuel/).checked)
+  assert.ok(check(/Daniel/).checked)
+  fireEvent.click(check(/COC-4827-KC/))
+  assert.ok(screen.getByText('3 selected · 1 already printed'))
+  fireEvent.change(screen.getByPlaceholderText('Find members by name or ID'), {
+    target: { value: 'Daniel' },
+  })
+  assert.ok(screen.getByText('3 selected · 2 outside filter · 1 already printed'))
+  click('Show selected')
+  assert.equal(screen.getAllByRole('checkbox').length, 3)
+  fireEvent.click(check(/COC-4827-KC/))
+  click('Back to filters')
+  assert.ok(screen.getByText('1 match'))
+  click('Reset filters')
+  assert.ok(screen.getByText('2 selected · 1 outside filter · 1 already printed'))
+  fireEvent.click(check(/COC-4827-KC/))
+  click('Printed 1')
+  assert.equal(screen.queryByRole('button', { name: 'Mark already printed' }), null)
+  click('Prepare cards')
+  await screen.findByRole('button', { name: 'Print A4 sheets' })
+  assert.ok(screen.getByText('Already printed · 1'))
+  const mixed = [
+    { ...entry, id: members[0].id },
+    { ...entry, printedAt },
+    { ...entry, id: members[2].id },
+  ]
+  assert.deepEqual(requests.at(-1), mixed)
+  click('Change selection')
+  assert.ok(screen.getByText('3 selected · 2 outside filter · 1 already printed'))
+  click('To print 20')
+  click('Prepare cards')
+  await screen.findByRole('button', { name: 'Print A4 sheets' })
+  assert.deepEqual(requests.at(-1), mixed)
+  click('Print A4 sheets')
+  assert.equal(
+    (screen.getByRole('button', { name: 'Confirm printed' }) as HTMLButtonElement).disabled,
+    true,
+  )
+  change('Reason for reprinting (1)', 'Damaged print')
+  click('Confirm printed')
+  await screen.findByText('0 selected')
+  assert.deepEqual(confirmations.at(-1), { cards: mixed, previous: false, reason: 'Damaged print' })
 })

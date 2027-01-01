@@ -10,7 +10,8 @@ export type RetentionTotals = {
 }
 type Group = 'members' | 'visitors'
 type Cohort = Record<Group, RetentionTotals> & { month: string }
-type Observation = { group: Group; registered: number; start?: number; next?: number }
+type Observation = { id: string; group: Group; registered: number; start?: number; next?: number }
+type Outcome = 'retained' | 'notReturned' | 'pending' | 'uncovered' | 'unanchored'
 
 function empty(): RetentionTotals {
   return { total: 0, retained: 0, pending: 0, uncovered: 0, unanchored: 0 }
@@ -34,6 +35,7 @@ export function retention(
   data: Pick<Bootstrap, 'members' | 'events' | 'attendance' | 'priorVisitorRegistrations'>,
   through: string,
   days: RetentionWindow = 30,
+  observe?: (id: string, group: Group, outcome: Outcome, month?: string) => void,
 ) {
   const cutoff = Date.parse(through)
   if (!Number.isFinite(cutoff) || new Date(cutoff).toISOString().slice(0, 10) !== through)
@@ -53,9 +55,10 @@ export function retention(
     if (!(earliest <= cutoff)) continue
     const windows: Observation[] = []
     if (member.registrationType === 'New Member' && registered <= cutoff) {
-      windows.push({ group: 'members', registered, start: registered })
+      windows.push({ id: member.id, group: 'members', registered, start: registered })
     }
-    if (visitorDate <= cutoff) windows.push({ group: 'visitors', registered: visitorDate })
+    if (visitorDate <= cutoff)
+      windows.push({ id: member.id, group: 'visitors', registered: visitorDate })
     people.set(member.id, { registered: earliest, windows })
     observations.push(...windows)
   }
@@ -82,9 +85,10 @@ export function retention(
   const totals = { members: empty(), visitors: empty() }
   const cohorts = new Map<string, Cohort>()
   const serviceDays = [...recorded].sort((a, b) => a - b)
-  for (const { group, start, next } of observations) {
+  for (const { id, group, start, next } of observations) {
     if (start === undefined) {
       totals[group].unanchored++
+      observe?.(id, group, 'unanchored')
       continue
     }
     const month = new Date(start).toISOString().slice(0, 7)
@@ -95,9 +99,11 @@ export function retention(
     }
     const end = start + days * 86400000
     const status = end > cutoff ? 'pending' : covered(serviceDays, start, end) ? 'total' : 'uncovered'
+    const returned = status === 'total' && next !== undefined && next <= end
+    observe?.(id, group, status === 'total' ? (returned ? 'retained' : 'notReturned') : status, month)
     for (const count of [totals[group], cohort[group]]) {
       count[status]++
-      if (status === 'total' && next !== undefined && next <= end) count.retained++
+      if (returned) count.retained++
     }
   }
   return { ...totals, cohorts: [...cohorts.values()].sort((a, b) => b.month.localeCompare(a.month)) }

@@ -42,6 +42,9 @@ import {
 } from '../lib/analytics'
 import { api, message } from '../lib/api'
 import { stationName } from '../lib/offline'
+import { registerLabel } from '../../shared/reconciliation'
+import { Reconciliation } from './Reconciliation'
+import { HouseholdCheckIn } from './HouseholdCheckIn'
 
 export function KioskSession({ event, onExit }: { event: Service; onExit: () => void }) {
   useDeskActivity(event.date === today() ? event.id : undefined)
@@ -56,6 +59,8 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
     [manual, setManual] = useState(false)
   const [notice, setNotice] = useState<{ text: string; ok: boolean }>()
   const [filter, setFilter] = useState('')
+  const [review, setReview] = useState(false)
+  const [household, setHousehold] = useState('')
   const services = [...data.events].sort(eventOrder)
   const current = services.filter((e) => e.date === today())
   const canCheckIn = admin || data.user.role === 'attendance'
@@ -74,7 +79,8 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
     if (!selectedEvent && event?.date === today()) setSelectedEvent(event.id)
   }, [selectedEvent, event?.id])
   const isToday = event?.date === today()
-  const active = !!event && isToday && canCheckIn && !history && mode === 'Desk'
+  const closed = event?.register?.status === 'closed'
+  const active = !!event && isToday && canCheckIn && !history && mode === 'Desk' && !closed
   const delayed = useDeskActivity(active ? event.id : undefined)
   const paused = data.desk?.paused
   const monitor = mode === 'Live monitor'
@@ -129,7 +135,7 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
         {showCorrection && (
           <Button variant="outline" onClick={() => open({ type: 'correction', eventId: event?.id })}>
             <ClipboardPlus />
-            {admin ? 'Add missing check-in' : 'Request correction'}
+            {admin && !closed ? 'Add missing check-in' : 'Request correction'}
           </Button>
         )}
         {admin && (
@@ -139,6 +145,17 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
           </Button>
         )}
       </PageTitle>
+      {admin && event && review && (
+        <Reconciliation key={event.id} event={event} onClose={() => setReview(false)} />
+      )}
+      {admin && event && active && household && (
+        <HouseholdCheckIn
+          key={event.id}
+          event={event}
+          household={household}
+          onClose={() => setHousehold('')}
+        />
+      )}
       <div className="tabs attendance-tabs" role="group" aria-label="Attendance views">
         <button aria-pressed={mode === 'Desk'} onClick={() => switchView('Desk')}>
           <ScanLine />
@@ -202,6 +219,16 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                     </option>
                   ))}
               </select>
+              {event && !history && event.date <= today() && (
+                <>
+                  <span className="badge">{registerLabel(event, today())}</span>
+                  {admin && station.online && (
+                    <Button variant="outline" onClick={() => setReview(true)}>
+                      {closed ? 'Review register' : 'Reconcile'}
+                    </Button>
+                  )}
+                </>
+              )}
               {active && !paused && (
                 <Button
                   variant="outline"
@@ -299,6 +326,15 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
                                       {membershipId(m)} · {m.department || m.status}
                                     </small>
                                   </div>
+                                  {admin && m.household && (
+                                    <Button
+                                      variant="link"
+                                      size="sm"
+                                      onClick={() => setHousehold(m.household!)}
+                                    >
+                                      Household
+                                    </Button>
+                                  )}
                                   <Button
                                     size="sm"
                                     disabled={!station.canScan || stats.byEvent.get(event.id)?.has(m.id)}
@@ -330,9 +366,11 @@ export function Attendance({ onKiosk }: { onKiosk: (eventId: string) => void }) 
               !paused &&
               canCheckIn && (
                 <Empty>
-                  {!current.length
-                    ? 'No service is scheduled today.'
-                    : 'Choose a service taking place today to check in.'}
+                  {closed
+                    ? 'Register closed. Submit a correction for missing or incorrect check-ins.'
+                    : !current.length
+                      ? 'No service is scheduled today.'
+                      : 'Choose a service taking place today to check in.'}
                 </Empty>
               )
             )}
@@ -370,15 +408,26 @@ export function Services() {
   const [importing, setImporting] = useState(false)
   const { data, stats, admin, open, go, station } = useChurch()
   const [past, setPast] = useState(false)
-  const list = data.events
-    .filter((s) => s.date < today() === past)
-    .sort((a, b) => (past ? eventOrder(a, b) : eventOrder(b, a)))
+  const [review, setReview] = useState<Service>()
+  const [unclosed, setUnclosed] = useState(false)
+  const needsReview = data.events.filter(
+    (s) =>
+      s.date < today() &&
+      s.register?.status !== 'closed' &&
+      (s.register || stats.confirmedByEvent.has(s.id)),
+  )
+  const list = (unclosed ? needsReview : data.events.filter((s) => s.date < today() === past)).sort(
+    (a, b) => (past ? eventOrder(a, b) : eventOrder(b, a)),
+  )
   return (
     <>
       {admin && importing && (
         <Suspense fallback={<p role="status">Opening import…</p>}>
           <HistoryImportDialog onClose={() => setImporting(false)} />
         </Suspense>
+      )}
+      {admin && review && (
+        <Reconciliation key={review.id} event={review} onClose={() => setReview(undefined)} />
       )}
       <PageTitle title="Services & events" subtitle="All service times are in West Africa Time.">
         {admin && (
@@ -397,16 +446,40 @@ export function Services() {
       <section className="surface">
         <div className="toolbar">
           <div className="tabs">
-            <button aria-pressed={!past} onClick={() => setPast(false)}>
+            <button
+              aria-pressed={!past}
+              onClick={() => {
+                setPast(false)
+                setUnclosed(false)
+              }}
+            >
               Upcoming
             </button>
-            <button aria-pressed={past} onClick={() => setPast(true)}>
+            <button
+              aria-pressed={past && !unclosed}
+              onClick={() => {
+                setPast(true)
+                setUnclosed(false)
+              }}
+            >
               Past services
             </button>
           </div>
+          {admin && (needsReview.length > 0 || unclosed) && (
+            <Button
+              variant="outline"
+              aria-pressed={unclosed}
+              onClick={() => {
+                setPast(true)
+                setUnclosed(!unclosed)
+              }}
+            >
+              Awaiting closure ({needsReview.length})
+            </Button>
+          )}
         </div>
         <Paginated
-          key={String(past)}
+          key={unclosed ? 'unclosed' : String(past)}
           items={list}
           render={(items) => (
             <div className="scroll-table">
@@ -429,12 +502,21 @@ export function Services() {
                           {s.type}
                           {s.unit ? ' · ' + s.unit : ''}
                           {s.frequency ? ' · ' + scheduleLabel(s) : ''}
+                          {s.attendanceTarget ? ' · Target ' + s.attendanceTarget : ''}
                         </small>
                       </td>
                       <td>{displayDate(s.date, true)}</td>
                       <td>{s.time}</td>
-                      <td>{stats.byEvent.get(s.id)?.size || 0}</td>
                       <td>
+                        {stats.byEvent.get(s.id)?.size || 0}
+                        <small>{registerLabel(s, today())}</small>
+                      </td>
+                      <td>
+                        {admin && station.online && s.date <= today() && (
+                          <Button size="sm" variant="link" onClick={() => setReview(s)}>
+                            {s.register?.status === 'closed' ? 'Review register' : 'Reconcile'}
+                          </Button>
+                        )}
                         {s.date <= today() && (
                           <Button
                             size="sm"
@@ -458,7 +540,9 @@ export function Services() {
                           variant={s.date === today() ? 'default' : 'outline'}
                           onClick={() => go('Attendance', s.id)}
                         >
-                          {s.date === today() && admin ? 'Check in' : 'Attendance'}
+                          {s.date === today() && admin && s.register?.status !== 'closed'
+                            ? 'Check in'
+                            : 'Attendance'}
                         </Button>
                       </td>
                     </tr>
@@ -476,15 +560,21 @@ export function Services() {
 export function CorrectionDialog({ eventId, record }: { eventId?: string; record?: CheckIn }) {
   const { data, stats, admin, close, station, notify } = useChurch()
   const [error, setError] = useState('')
+  const services = data.events.filter((e) => e.date <= today()).sort(eventOrder)
+  const [service, setService] = useState(
+    record?.eventId ?? services.find((s) => s.id === eventId)?.id ?? services[0]?.id,
+  )
+  const closed = !!service && stats.eventById.get(service)?.register?.status === 'closed'
+  const apply = admin && !closed
   return (
-    <Dialog title={admin ? 'Correct attendance' : 'Request correction'} onClose={close}>
+    <Dialog title={apply ? 'Correct attendance' : 'Request correction'} onClose={close}>
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault()
           const form = Object.fromEntries(new FormData(e.currentTarget))
           try {
-            await api(
+            const result = await api<{ requested: boolean }>(
               'corrections',
               record
                 ? {
@@ -499,9 +589,9 @@ export function CorrectionDialog({ eventId, record }: { eventId?: string; record
             await station.reload()
             close()
             notify(
-              admin
-                ? 'Correction saved to the activity log.'
-                : 'Request recorded for administrator review.',
+              result.requested
+                ? 'Request recorded for administrator review.'
+                : 'Correction saved to the activity log.',
             )
           } catch (e) {
             setError(message(e))
@@ -520,15 +610,17 @@ export function CorrectionDialog({ eventId, record }: { eventId?: string; record
           <>
             <label>
               Service
-              <select name="eventId" required defaultValue={eventId}>
-                {data.events
-                  .filter((e) => e.date <= today())
-                  .sort(eventOrder)
-                  .map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name} · {e.date} · {e.time}
-                    </option>
-                  ))}
+              <select
+                name="eventId"
+                required
+                value={service || ''}
+                onChange={(e) => setService(e.target.value)}
+              >
+                {services.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} · {e.date} · {e.time}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
@@ -544,12 +636,17 @@ export function CorrectionDialog({ eventId, record }: { eventId?: string; record
             </label>
           </>
         )}
+        {closed && (
+          <p className="callout warning">
+            This register is closed. An administrator must approve the request in Activity log.
+          </p>
+        )}
         <label>
           Reason for correction
           <textarea name="reason" required maxLength={500} />
         </label>
         {error && <p role="alert">{error}</p>}
-        <Button>{admin ? (record ? 'Remove check-in' : 'Add check-in') : 'Submit request'}</Button>
+        <Button>{apply ? (record ? 'Remove check-in' : 'Add check-in') : 'Submit request'}</Button>
       </form>
     </Dialog>
   )

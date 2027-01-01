@@ -1,3 +1,4 @@
+import { currentCard, distributionStatuses } from '../../shared/distribution'
 import { unitNames, isEnabled } from '../../shared/organization'
 import { needsAcknowledgement } from '../../shared/care'
 import type { Bootstrap } from '../../shared/types'
@@ -5,10 +6,15 @@ import type { IntelligenceReport } from '../../shared/intelligence'
 import { interpretQuestion, type Question, type Intent } from '../../shared/questions'
 import { retention, type RetentionWindow } from '../../shared/retention'
 import { participationGroups, sundayHistory } from '../../shared/sunday-comparison'
-import { dayOffset, displayDate, eligible, pct, today, type Summary } from './analytics'
+import { dayOffset, displayDate, expectedAttendance, pct, today, type Summary } from './analytics'
 import { attendanceComparison } from './comparison'
 
-export type Answer = { title: string; answer: string; evidence: string }
+type NextStep = {
+  label: string
+  page: 'Members' | 'Services' | 'Reports' | 'Activity log' | 'Follow-up'
+  section?: string
+}
+export type Answer = { title: string; answer: string; evidence: string; action?: NextStep }
 const suggestions: [string, Question][] = [
   ['What are the top three attendance trends?', { intent: 'priorities' }],
   ['What turnout should we expect next Sunday?', { intent: 'forecast' }],
@@ -77,7 +83,7 @@ export function leadershipBrief(
               evidence || 'There are no confirmed Sunday registers through ' + date(through) + '.',
           }
         const attendees = (list: typeof days) =>
-          data.members.filter((m) => eligible(m) && list.some((d) => d.ids.has(m.id))).length
+          data.members.filter((m) => expectedAttendance(m) && list.some((d) => d.ids.has(m.id))).length
         const previous = stats.sundays.slice(n, n * 2)
         const comparison =
           previous.length === n
@@ -112,7 +118,7 @@ export function leadershipBrief(
         const groups = new Map<string, { name: string; size: number; consistent: number }>()
         const recorded = new Map(stats.sundays.map((d) => [d.date, d.ids]))
         for (const m of data.members) {
-          if (!eligible(m) || !m.fellowship || m.registrationDate > days[0].date) continue
+          if (!expectedAttendance(m) || !m.fellowship || m.registrationDate > days[0].date) continue
           const consistent = days.filter((d) => recorded.get(d.date)?.has(m.id)).length >= 4
           for (const name of unitNames(m, 'fellowship')) {
             const row = groups.get(name) ?? { name, size: 0, consistent: 0 }
@@ -322,15 +328,88 @@ export function leadershipBrief(
     }
   }
 
-  const sections = suggestions.flatMap(([title, q]) => {
-    const section = respond(q)
+  function explain(q: Question): Answer | undefined {
+    const result = respond(q)
+    if (!result) return
+    const action: NextStep =
+      q.intent === 'care'
+        ? { page: 'Follow-up', section: 'overdue', label: 'Review overdue cases' }
+        : ['engagement', 'absence'].includes(q.intent)
+          ? { page: 'Reports', section: 'engagement', label: 'Review engagement' }
+          : ['visitors', 'retention'].includes(q.intent)
+            ? { page: 'Reports', section: 'retention', label: 'Explore return visits' }
+            : ['priorities', 'forecast', 'departments', 'branches', 'fellowships'].includes(q.intent)
+              ? { page: 'Reports', section: 'intelligence', label: 'Review attendance intelligence' }
+              : manager
+                ? { page: 'Reports', section: 'compare', label: 'Compare periods' }
+                : { page: 'Reports', label: 'Review participation' }
+    return { ...result, action }
+  }
+  const sections: Answer[] = suggestions.flatMap(([title, q]) => {
+    const section = explain(q)
     return section ? [{ ...section, title }] : []
   })
+  // Only the administrator snapshot includes card history and contact fields.
+  // Keep operational prompts exact, with no names or ad-hoc filters.
+  if (data.user.role === 'admin' || data.user.role === 'system') {
+    const members = stats.members
+    if (data.cardPrints)
+      sections.push({
+        title: 'How many cards are ready for collection?',
+        answer: distributionStatuses
+          .map(
+            (status) => status + ' · ' + members.filter((m) => currentCard(data, m) === status).length,
+          )
+          .join('\n'),
+        evidence:
+          'Current credentials for ' +
+          members.length +
+          ' registered members. Check card distribution before issuing a replacement.',
+        action: { page: 'Members', label: 'Open member directory' },
+      })
+    sections.push({
+      title: 'How many members are missing phone numbers?',
+      answer:
+        members.filter((m) => !m.phone?.trim()).length +
+        ' of ' +
+        members.length +
+        ' current members have no primary phone.',
+      evidence:
+        'Visitors, transfers and exits are excluded. Confirm details privately before updating a record.',
+      action: { page: 'Members', label: 'Review directory quality' },
+    })
+    const from = dayOffset(now, -30)
+    const services = data.events.filter((e) => e.date >= from && e.date < now)
+    const open = services.filter((s) => s.register?.status !== 'closed')
+    sections.push({
+      title: 'How many services need reconciliation?',
+      answer:
+        open.length +
+        ' of ' +
+        services.length +
+        ' services in the last 30 complete days have no recorded closure.',
+      evidence:
+        date(from) +
+        ' – ' +
+        date(through) +
+        '. Includes historical registers that predate closure tracking. Check outstanding stations before closing.',
+      action: { page: 'Services', label: 'Review service registers' },
+    })
+    if (data.portalPending !== undefined)
+      sections.push({
+        title: 'How many member requests are pending?',
+        answer: data.portalPending + ' member portal requests await review.',
+        evidence:
+          'Current queue for registrations, profile updates, lost cards and pastoral contact. Attendance corrections have a separate queue.',
+        action: { page: 'Activity log', label: 'Review pending requests' },
+      })
+  }
+  const normalize = (value: string) => value.toLowerCase().trim().replace(/\?$/, '').replace(/\s+/g, ' ')
   function answer(text: string) {
-    const exact = sections.find((s) => s.title === text.trim())
+    const exact = sections.find((s) => normalize(s.title) === normalize(text))
     if (exact) return exact
     const q = interpretQuestion(text)
-    return q && respond(q)
+    return q && explain(q)
   }
   return {
     sections,

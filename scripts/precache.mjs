@@ -10,7 +10,10 @@ const assets = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile() && !entry.name.endsWith('.map'))
   .map((entry) => '/' + relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
   .filter(
-    (path) => path.startsWith('/assets/') || path === '/gather.svg' || path === '/manifest.webmanifest',
+    (path) =>
+      path.startsWith('/assets/') ||
+      ['/gather.svg', '/gather-192.png', '/gather-512.png'].includes(path) ||
+      path === '/manifest.webmanifest',
   )
   .sort()
 if (!assets.some((url) => url.endsWith('.js'))) {

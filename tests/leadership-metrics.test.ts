@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Bootstrap, Member } from '../shared/types'
 import { buildLeadershipReport, completedPeriods } from '../shared/leadership'
-import { reportDetails, reportText } from '../src/lib/report-text'
+import { attendanceIndex } from '../shared/analytics'
+import { leadershipPeople } from '../src/lib/leadership-people'
+import { reportDetails, reportFilename, reportText } from '../src/lib/report-text'
 
 test('weekly and monthly periods close only after the last day, including leap day and year boundaries', () => {
   assert.deepEqual(completedPeriods('2024-01-01'), [
@@ -102,6 +104,36 @@ test('periods separate confirmed service visits, unique people, eligible partici
   assert.match(text, /18 Mar 2024, 00:01 WAT · Version 2/)
   assert.doesNotMatch(text, /Private|event-|record-|NaN|Infinity/)
 })
+test('only matching live leadership totals open lists, counting visits and conversions separately', () => {
+  const { data, results } = example()
+  data.priorVisitorRegistrations = { two: '2024-02-27' }
+  const confirmed = attendanceIndex(data.attendance)
+  assert.equal(leadershipPeople(data, confirmed, results()), undefined)
+  const period = { kind: 'custom', start: '2024-02-26', end: '2024-03-03' } as const
+  const live = buildLeadershipReport(data, period, '2024-03-18')
+  const lists = leadershipPeople(data, confirmed, live)!
+  assert.equal(lists.distinct().length, live.current.distinct)
+  assert.deepEqual(
+    lists.visits().map((r) => r.detail),
+    ['2 check-ins', '1 check-in', '1 check-in'],
+  )
+  assert.deepEqual(
+    lists.reach().map((r) => r.member.id),
+    ['one', 'two'],
+  )
+  assert.deepEqual(
+    lists.registered().map((r) => r.category),
+    ['First-time visitor and new member', 'First-time visitor'],
+  )
+  assert.doesNotMatch(JSON.stringify(live), /Private|event-|record-/)
+  data.user.role = 'leader'
+  assert.equal(leadershipPeople(data, confirmed, live), undefined)
+  data.user.role = 'pastor'
+  assert.ok(leadershipPeople(data, confirmed, live))
+  confirmed.delete('event-1')
+  assert.equal(leadershipPeople(data, confirmed, live), undefined)
+})
+
 test('a missing register suppresses growth claims, with a specific action for reconciliation', () => {
   const { data, results } = example()
   data.events.push({ ...data.events[1], id: 'missing' })
@@ -114,6 +146,51 @@ test('a missing register suppresses growth claims, with a specific action for re
   assert.equal(empty.metrics[0].value, '—')
   assert.equal(empty.metrics[2].value, '—')
   assert.match(empty.summary, /No confirmed/)
+})
+
+test('custom leadership dates include both endpoints and compare the preceding equal number of days', () => {
+  const { data } = example()
+  const period = { kind: 'custom' as const, start: '2024-02-28', end: '2024-03-03' }
+  const report = buildLeadershipReport(data, period, '2024-03-18')
+  assert.deepEqual(report.previous, { kind: 'custom', start: '2024-02-23', end: '2024-02-27' })
+  assert.equal(report.current.newMembers, 1)
+  assert.equal(report.current.newVisitors, 1)
+  assert.equal(report.current.checkIns, 4)
+  assert.equal(report.current.distinct, 3)
+  assert.equal(report.prior.checkIns, 2)
+  const result = { report, generatedAt: '2024-03-17T23:01:00Z' }
+  assert.equal(reportFilename(result), 'leadership-2024-02-28-to-2024-03-03')
+  const text = reportText(result, 'Sample Church')
+  assert.match(text, /Custom leadership report\n28 Feb – 3 Mar 2024/)
+  assert.match(text, /18 Mar 2024, 00:01 WAT · Not archived/)
+  assert.match(text, /rose by 100%.*23 Feb – 27 Feb 2024/)
+  assert.doesNotMatch(text, /Version|Private|event-|record-|NaN|Infinity/)
+
+  const single = buildLeadershipReport(data, { ...period, start: period.end }, '2024-03-18')
+  assert.deepEqual(single.previous, { kind: 'custom', start: '2024-03-02', end: '2024-03-02' })
+  assert.equal(single.current.checkIns, 4)
+  assert.equal(single.prior.newVisitors, 1)
+})
+
+test('today counts provisional check-ins and registrations without scoring an incomplete Sunday', () => {
+  const { data } = example()
+  const period = { kind: 'custom' as const, start: '2024-03-04', end: '2024-03-10' }
+  data.members.find((m) => m.id === 'future')!.registrationDate = period.end
+  const report = buildLeadershipReport(data, period, period.end)
+  assert.equal(report.current.newMembers, 1)
+  assert.equal(report.current.checkIns, 2)
+  assert.equal(report.current.reached, 2)
+  assert.equal(report.prior.checkIns, 4)
+  assert.equal(report.engagement.dates[0], '2024-03-03')
+  assert.equal(report.retention.members.pending, 1)
+  const details = reportDetails(report)
+  assert.match(details.summary, /Today is still in progress/)
+  assert.doesNotMatch(details.summary + details.actions.join(' '), /rose|fell/)
+  assert.match(details.observations[1].note, /through 9 Mar 2024/)
+  const completed = buildLeadershipReport(data, period, '2024-03-11')
+  assert.equal(completed.engagement.dates[0], '2024-03-10')
+  assert.equal(completed.retention.members.pending, 2)
+  assert.match(reportDetails(completed).summary, /fell by 50%/)
 })
 
 test('leadership publication counts escalations without exposing case notes or officer names', () => {

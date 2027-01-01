@@ -101,6 +101,45 @@ try {
   )
   await page.emulateMedia({ media: 'screen' })
   await button('Close').click()
+  // Check that the new controls remain usable on phones and smaller laptops.
+  for (const width of [1024, 360, 340]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert(
+      await page
+        .locator('.member-filters select')
+        .evaluateAll((fields) => fields.every((field) => field.clientWidth >= 130)),
+      'Collapsed directory filters at ' + width,
+    )
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'Directory overflow at ' + width,
+    )
+  }
+  await page.setViewportSize({ width: 1100, height: 860 })
+  await button('Reports').click()
+  await button('Compare').click()
+  await page.getByRole('heading', { name: 'Attendance comparison' }).waitFor()
+  assert(
+    await page.locator('.report-nav').evaluate((n) => n.scrollWidth <= n.clientWidth + 1),
+    'Hidden report tabs',
+  )
+  await page.setViewportSize({ width: 340, height: 800 })
+  assert(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    'Comparison overflow',
+  )
+  await button('Save view').click()
+  await button('Remove saved view').click()
+  await button('Participation').click()
+  await page.getByRole('button', { name: /^Check-ins .*View people/ }).click()
+  const selection = page.getByRole('dialog', { name: 'Check-ins' })
+  await selection.getByRole('checkbox').first().check()
+  await selection.getByRole('button', { name: 'Show selected (1)' }).click()
+  assert.equal(await selection.getByRole('checkbox').count(), 1)
+  await selection.getByRole('button', { name: 'Prepare message' }).click()
+  await page.getByText('1 selected for this message').waitFor()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  console.log('Directory filters, comparison views and scoped audience selection passed.')
   await checkServiceReport(page, data)
   await checkCare(page)
   const imported = await checkImport(page)

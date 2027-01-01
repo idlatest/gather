@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Bootstrap, Member } from '../shared/types'
 import { retention } from '../shared/retention'
+import { retentionPeople } from '../src/lib/participation'
 
 function sample() {
   const data: Pick<Bootstrap, 'members' | 'events' | 'attendance'> = {
@@ -84,6 +85,12 @@ test('visitor windows start at the first recorded visit, with unsorted scans, du
   attend('returned', '2026-01-01')
   const summary = retention(data, '2026-01-31')
   assert.deepEqual(summary.visitors, { total: 2, retained: 1, pending: 1, uncovered: 0, unanchored: 1 })
+  const visitors = (options?: Parameters<typeof retentionPeople>[4]) =>
+    retentionPeople(data, '2026-01-31', 30, 'visitors', options).map((r) => r.member.id)
+  assert.deepEqual(visitors(), ['returned', 'late', 'missing', 'pending'])
+  assert.deepEqual(visitors({ month: '2026-01' }), ['returned', 'pending'])
+  assert.deepEqual(visitors({ scope: 'observed' }), ['returned', 'late'])
+  assert.deepEqual(visitors({ scope: 'returned' }), ['returned'])
   assert.deepEqual(
     summary.cohorts.map((c) => c.month),
     ['2026-01', '2025-12'],

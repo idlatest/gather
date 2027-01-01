@@ -1,3 +1,4 @@
+import { useReportExport } from './insights/useReportExport'
 import { useMemo, useState } from 'react'
 import { ArrowRight, Download, ShieldCheck } from 'lucide-react'
 import { Button, Dialog, useChurch } from '../components/common'
@@ -14,6 +15,7 @@ export function Briefing({ onClose, initial, intelligence }: Props) {
     () => leadershipBrief(station.data!, stats, day, intelligence.report),
     [station.data, stats, day, intelligence.report],
   )
+  const { busy, run } = useReportExport('Leadership summary', report)
   const [query, setQuery] = useState(initial)
   const [question, setQuestion] = useState(initial)
   const section = useMemo(() => (question ? report.answer(question) : undefined), [report, question])
@@ -75,6 +77,20 @@ export function Briefing({ onClose, initial, intelligence }: Props) {
                   <strong>How this was calculated</strong>
                   <p>{section.evidence}</p>
                 </div>
+                {section.action && (
+                  <Button
+                    size="sm"
+                    variant="link"
+                    onClick={() => {
+                      if (!section.action) return
+                      onClose()
+                      go(section.action.page, section.action.section)
+                    }}
+                  >
+                    {section.action.label}
+                    <ArrowRight />
+                  </Button>
+                )}
               </>
             ) : pending ? (
               'Checking the latest report…'
@@ -138,9 +154,11 @@ export function Briefing({ onClose, initial, intelligence }: Props) {
         </p>
         <Button
           variant="outline"
-          disabled={intelligence.loading}
+          disabled={intelligence.loading || busy}
           onClick={() =>
-            download('leadership-' + day + '.txt', report.download, 'text/plain;charset=utf-8')
+            void run('Text', 1, () =>
+              download('leadership-' + day + '.txt', report.download, 'text/plain;charset=utf-8'),
+            )
           }
         >
           <Download />

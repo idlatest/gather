@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createApp } from '../server/app'
+import { lagosDay } from '../server/store'
 import { dayOffset } from '../shared/analytics'
-import type { SavedReport } from '../shared/leadership'
+import type { GeneratedReport, SavedReport } from '../shared/leadership'
 import type { Bootstrap, Member, Role, Service, SyncResult } from '../shared/types'
 
 const reports = '/api/reports/leadership'
+const range = reports + '/range'
 const regenerate = reports + '/regenerate'
 const bootstrap = '/api/bootstrap'
 type Archive = { reports: SavedReport[] }
@@ -59,6 +61,7 @@ test('leadership HTTP access, scoped visitor conversions and refreshed reports s
     }
   }
   assert.equal((await app.inject({ url: reports })).statusCode, 401)
+  assert.equal((await app.inject({ url: range })).statusCode, 401)
   assert.equal((await app.inject({ url: regenerate, method: 'POST', payload: {} })).statusCode, 401)
   const admin = await login('admin')
   const system = await login('system')
@@ -97,6 +100,40 @@ test('leadership HTTP access, scoped visitor conversions and refreshed reports s
     .reports.find((item) => item.report.period.kind === 'weekly')!
   const visit = dayOffset(original.report.period.end, -45)
   const joined = original.report.period.start
+  const query = range + '?start=' + joined + '&end=' + original.report.period.end
+  await t.test(
+    'custom dates require leadership access, valid Lagos dates and a complete range',
+    async () => {
+      for (const read of [leader, officer, care, member]) await read(query, undefined, 403)
+      const today = lagosDay()
+      for (const params of [
+        '',
+        'start=' + today,
+        'start=2024-02-30&end=2024-03-01',
+        'start=2024-03-01&end=2024-02-29',
+        'start=0001-01-01&end=' + today,
+        'start=' + today + '&end=' + dayOffset(today, 1),
+        'start=' + today + '&end=' + today + '&memberId=unknown',
+      ])
+        await admin(range + '?' + params, undefined, 400)
+
+      const current = await pastor(range + '?start=' + today + '&end=' + today)
+      assert.deepEqual(current.json<GeneratedReport>().report.period, {
+        kind: 'custom',
+        start: today,
+        end: today,
+      })
+      for (const read of [admin, system, pastor]) {
+        const response = await read(query)
+        aggregatesOnly(response.body)
+        const result = response.json<GeneratedReport>()
+        assert.deepEqual(Object.keys(result).sort(), ['generatedAt', 'report'])
+        assert.deepEqual(result.report.current, original.report.current)
+        assert.deepEqual(result.report.prior, original.report.prior)
+      }
+      assert.equal((await admin(reports)).json<Archive>().reports.length, 2)
+    },
+  )
   const originals: Record<string, string> = {}
   await t.test(
     'original first-visit dates survive conversion within the requesting role’s scope',
@@ -170,6 +207,12 @@ test('leadership HTTP access, scoped visitor conversions and refreshed reports s
       assert.deepEqual(
         (await admin(reports)).json<Archive>().reports.find((item) => item.id === original.id),
         original,
+      )
+      const custom = await pastor(query)
+      aggregatesOnly(custom.body)
+      assert.equal(
+        custom.json<GeneratedReport>().report.current.checkIns,
+        original.report.current.checkIns + 1,
       )
       const body = { id: original.id, version: original.version }
       const response = await admin(regenerate, body)

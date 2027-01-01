@@ -11,6 +11,7 @@ import {
   appoint,
   archiveUnit,
   assignMember,
+  assignMembers,
   changeUnit,
   createUnit,
   listUnits,
@@ -44,6 +45,68 @@ async function fixture(t: TestContext) {
   const units = () => run(listUnits)
   return { run, register, units, secret: config.secret }
 }
+
+test('bulk assignment is atomic, versioned and preserves existing committees and history', async (t) => {
+  const { run, register } = await fixture(t)
+  const first = await register({ committee: 'Planning' })
+  const second = await register({ firstName: 'James' })
+  const target = await run((sql) => createUnit(sql, owner, { kind: 'committee', name: 'Welcome' }))
+  const members = [first, second].map(({ id, profileVersion }) => ({ memberId: id, profileVersion }))
+  const save = (changes: object = {}) =>
+    run((sql) =>
+      assignMembers(sql, owner, target.id, {
+        version: target.version,
+        reason: 'Volunteered',
+        members,
+        ...changes,
+      }),
+    )
+  await assert.rejects(save({ version: target.version + 1 }), /group changed/)
+  await assert.rejects(save({ members: [members[0], members[0]] }), /only once/)
+  await assert.rejects(
+    save({ members: [members[0], { ...members[1], profileVersion: 999 }] }),
+    /profile changed/,
+  )
+  assert.equal((await run((sql) => unitHistory(sql, target.id))).length, 0)
+  assert.deepEqual((await run((sql) => lookupMember(sql, first.id))).profile, first)
+  assert.deepEqual(await save(), { assigned: 2 })
+  const joined = await run((sql) => unitHistory(sql, target.id))
+  assert.equal(joined.length, 2)
+  assert.ok(joined.every((e) => e.action === 'Joined' && e.detail === 'Volunteered'))
+  assert.deepEqual(unitNames((await run((sql) => lookupMember(sql, first.id))).profile, 'committee'), [
+    'Planning',
+    'Welcome',
+  ])
+  await assert.rejects(save(), /Already assigned/)
+  assert.equal((await run((sql) => unitHistory(sql, target.id))).length, 2)
+})
+
+test('bulk zone changes cannot silently end appointments and household changes remain individual', async (t) => {
+  const { run, register, units } = await fixture(t)
+  const leader = await register({ zone: 'West' })
+  const old = (await units())[0]
+  await run((sql) =>
+    appoint(sql, owner, old.id, {
+      version: old.version,
+      memberId: leader.id,
+      position: 'Chair',
+      startDate: lagosDay(),
+    }),
+  )
+  const target = await run((sql) => createUnit(sql, owner, { kind: 'zone', name: 'East' }))
+  const family = await run((sql) => createUnit(sql, owner, { kind: 'household', name: 'Family' }))
+  const move = (id: string) =>
+    run((sql) =>
+      assignMembers(sql, owner, id, {
+        version: 1,
+        members: [{ memberId: leader.id, profileVersion: leader.profileVersion }],
+        reason: 'Moved',
+      }),
+    )
+  await assert.rejects(move(target.id), /Review leadership/)
+  await assert.rejects(move(family.id), /supported unit/)
+  assert.equal((await units()).find((unit) => unit.id === old.id)?.leaderId, leader.id)
+})
 
 test('registration, self-service and older clients preserve validated secondary assignments', async (t) => {
   const { run, register, units, secret } = await fixture(t)
@@ -312,6 +375,10 @@ test('unit history and leadership changes remain private to administrators', asy
   })
   const cookies = { church_session: login.cookies[0].value }
   assert.equal((await app.inject({ url: url + '/history', cookies })).statusCode, 403)
+  assert.equal(
+    (await app.inject({ method: 'POST', url: url + '/assignments', cookies, payload: {} })).statusCode,
+    403,
+  )
   assert.equal(
     (await app.inject({ method: 'POST', url: url + '/appointments', cookies, payload: {} })).statusCode,
     403,

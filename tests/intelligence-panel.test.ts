@@ -44,7 +44,7 @@ test('leadership intelligence chart, next steps, scoped comparisons and missing 
   const { window } = new JSDOM('<body/>', { url: 'http://localhost/' })
   Object.assign(globalThis, { window, document: window.document, HTMLElement: window.HTMLElement })
   const { createElement: h } = await import('react')
-  const { render, screen, fireEvent, cleanup } = await import('@testing-library/react')
+  const { render, screen, fireEvent, cleanup, waitFor } = await import('@testing-library/react')
   const { WorkspaceContext } = await import('../src/components/common')
   const { IntelligencePanel } = await import('../src/features/insights/IntelligencePanel')
   t.after(() => {
@@ -58,6 +58,8 @@ test('leadership intelligence chart, next steps, scoped comparisons and missing 
     const value = {
       data: { user: { role } },
       church: 'Test Church',
+      notify: t.mock.fn(),
+      station: {},
       manageCare: true,
       go,
     } as unknown as ContextValue
@@ -89,7 +91,17 @@ test('leadership intelligence chart, next steps, scoped comparisons and missing 
   t.mock.method(window.HTMLAnchorElement.prototype, 'click', function (this: HTMLAnchorElement) {
     assert.equal(this.download, 'intelligence-2026-12-25.txt')
   })
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/reports/exports')
+    assert.deepEqual(JSON.parse(init.body as string), {
+      report: 'Intelligence',
+      format: 'Text',
+      count: 1,
+    })
+    return Response.json({ ok: true })
+  })
   click('Download briefing')
+  await waitFor(() => assert(file))
   assert(file)
   assert.match(await file.text(), /Planning range 89–103/)
   report.departments[0].eligible = 4

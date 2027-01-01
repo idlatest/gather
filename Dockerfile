@@ -22,11 +22,12 @@ RUN apt-get update \
 
 FROM verification-tools AS browser
 COPY --from=build /app/ ./
-COPY scripts/check-*browser.mjs ./scripts/
+COPY scripts/check-live-browser.mjs scripts/check-schedules-browser.mjs ./scripts/
 USER node
 ENV CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
 # Test local onboarding with no external interface, then simulate a network outage.
 RUN --network=none timeout 120s node --import tsx scripts/check-live-browser.mjs
+COPY scripts/check-*browser.mjs ./scripts/
 RUN timeout 120s node --import tsx scripts/check-browser.mjs
 
 FROM browser AS verify

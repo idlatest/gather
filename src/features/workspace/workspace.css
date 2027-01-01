@@ -1,0 +1,423 @@
+.workspace-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 50;
+  transform: translateY(-160%);
+  background: #fff;
+  color: #184f41;
+  border-radius: 8px;
+  padding: 10px 18px;
+}
+.workspace-skip:focus-visible {
+  transform: none;
+}
+.workspace-preferences {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px 16px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.workspace-preferences legend {
+  padding: 0 5px;
+  font-weight: 600;
+}
+.workspace-preferences label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.workspace-preferences input {
+  width: 17px;
+  height: 17px;
+}
+.workspace-search section {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace-search .person {
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.workspace-search .person:hover {
+  background: #f0f6f4;
+}
+.workspace-search .actions button,
+.workspace-shortcuts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--edge);
+  background: #fff;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--pine);
+}
+.workspace-shortcuts {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: -5px;
+}
+.workspace-search .actions button:hover,
+.workspace-shortcuts button:hover,
+.workspace-search .actions button[aria-pressed='true'] {
+  border-color: var(--green);
+  background: #eaf6ef;
+}
+.mobile-pages {
+  display: none;
+}
+@media screen and (max-width: 900px) {
+  .mobile-pages {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding-inline: 4px;
+    background: white;
+    border-bottom: 1px solid var(--edge);
+  }
+  .mobile-pages button {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 8px 0;
+    border-bottom: 2px solid transparent;
+    font-size: clamp(10px, 2.8vw, 12px);
+    font-weight: 530;
+    color: #526563;
+  }
+  .mobile-pages [aria-current='page'] {
+    color: var(--green);
+    border-bottom-color: currentColor;
+    font-weight: 690;
+  }
+}
+@media (max-width: 540px) {
+  .workspace-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .workspace-shortcuts button {
+    min-height: 43px;
+    font-size: 12px;
+    text-align: left;
+    padding: 7px 9px;
+  }
+}
+/* Apply preferences to the signed-in workspace and its portalled dialogs. Keep physical prints in their original colours. */
+@media screen {
+  :root.gather-dark {
+    color-scheme: dark;
+    color: #e4efed;
+    background: #111b20;
+    --muted: #afc1c0;
+    --green: #85dfbb;
+    --pine: #c4efdf;
+    --edge: #35484e;
+    --panel: #1a282d;
+    --well: #22343a;
+    --selected: #274942;
+    --text: #e4efed;
+  }
+  .gather-dark .workspace {
+    --green: #85dfbb !important;
+    --pine: #c4efdf !important;
+  }
+  .gather-dark ::selection {
+    background: #316a60;
+    color: #fff;
+  }
+  .gather-dark :is(.topbar, .surface, .dialog-panel, .mobile-pages, .register-dialog) {
+    background: var(--panel);
+    color: var(--text);
+  }
+  .gather-dark
+    :is(.surface, .topbar, .dialog-panel, .mobile-pages, .register-dialog)
+    :is(th, td, button:not(.btn-primary, .btn-danger), label, input, select, textarea, fieldset) {
+    border-color: var(--edge);
+  }
+  .gather-dark
+    :is(
+      .org,
+      .desktop-toggle,
+      .connection,
+      .bell,
+      .mobile-menu,
+      .mobile-pages button,
+      table,
+      .person,
+      .list-line,
+      .metric-label,
+      .metric-value,
+      .segment-list b,
+      .legend,
+      .directory-fields label,
+      .inline-label,
+      .check-label,
+      .mini-line,
+      .pagination,
+      .org-line,
+      .profile,
+      .reg-field,
+      .member-history,
+      .workspace-search .person,
+      .dialog-top,
+      .leadership-paper,
+      .service-report,
+      .eng-signals button,
+      .task-dialog,
+      .welcome-stages button,
+      .care-metrics button,
+      .gather-form,
+      .dialog-inner p:not(.card-design p, .bulk-prints p),
+      .dialog-inner label,
+      .workspace label,
+      .security-section p:not([role='alert'], .security-failed),
+      .security-section small,
+      .segment-list,
+      .grid-line span,
+      .tick,
+      .duplicate-review article p,
+      .metric-hint,
+      .tabs button
+    ) {
+    color: var(--text);
+  }
+  .gather-dark
+    :is(
+      .org svg,
+      .connection,
+      .mobile-pages [aria-current='page'],
+      .btn-link,
+      .org-line strong,
+      .person strong,
+      .list-line strong,
+      .org-identity strong,
+      .reg-steps [aria-current],
+      .reg-steps [data-done='true']
+    ) {
+    color: var(--green);
+  }
+  .gather-dark :is(.btn-primary, .register-dialog button.reg-primary) {
+    background: #116953;
+    color: #fff;
+  }
+  .gather-dark .btn-primary:hover {
+    background: #0d5342;
+  }
+  .gather-dark
+    :is(.workspace, .dialog-inner, .register-dialog)
+    :is(input:not([type='checkbox']), select, textarea, .search-field),
+  .gather-dark
+    :is(
+      .security-metrics span,
+      .security-result,
+      .photo-review,
+      .register-dialog button:not(.reg-primary),
+      .global-search,
+      .global-search kbd,
+      .workspace-shortcuts button,
+      .workspace-search .actions button,
+      .btn-outline,
+      .tabs,
+      .scanner-well,
+      .org-line.org-head,
+      .directory-advanced,
+      .directory-quality button,
+      .directory-presets > div,
+      .directory-calendar,
+      .member-history form,
+      .directory-calendar .dates button:enabled:not([aria-pressed='true']),
+      .reconcile-metrics,
+      .reg-steps span,
+      .reg-upload,
+      .eng-signals button,
+      .eng-evidence,
+      .eng-evidence li,
+      .service-tools,
+      .service-report .paper-metrics,
+      .report-range,
+      .paper-schedule,
+      .paper-next,
+      .comparison-foot,
+      .history-summary,
+      .no-projection,
+      .return-notes,
+      .ask-reports .ask-answer,
+      .print-status,
+      .bulk-actions,
+      .task-dialog .task-review,
+      .care-metrics button,
+      .schedule-preview,
+      .welcome-stages button,
+      .msg-mode,
+      .msg-body,
+      .msg-channels div,
+      .msg-note,
+      .msg-empty,
+      .live-note,
+      .gather-account-summary,
+      .gather-member-choice,
+      .gather-picker button,
+      th
+    ) {
+    background-color: var(--well);
+    color: var(--text);
+  }
+  .gather-dark :is(.workspace, .dialog-inner, .register-dialog) input::placeholder {
+    color: var(--muted);
+  }
+  .gather-dark
+    :is(
+      .directory-quality button,
+      .workspace-search .actions button,
+      .tabs button,
+      .care-metrics button,
+      .eng-signals button,
+      .print-status button,
+      .welcome-stages button,
+      .ops-grid button,
+      .ask-samples button
+    ):is([aria-pressed='true'], :enabled:hover),
+  .gather-dark
+    :is(
+      .btn-outline,
+      .workspace-shortcuts button,
+      .btn-ghost,
+      .list-line,
+      .workspace-search .person,
+      tbody tr,
+      button.org-line,
+      .org-picker li button,
+      .gather-picker button,
+      .view-people:enabled
+    ):hover,
+  .gather-dark
+    :is(
+      .member-directory tr:has(input:checked),
+      .bulk-list label:has(:checked),
+      .org-selected,
+      .dates button[aria-current='date'],
+      .callout,
+      .dialog-inner .callout,
+      .scanner-well.confirmed
+    ) {
+    background: var(--selected);
+    color: #bef2d8;
+  }
+  .gather-dark
+    :is(
+      .connection.offline,
+      .callout.warning,
+      .dialog-inner .warning,
+      .reg-warning,
+      .reg-match-block,
+      .reg-match-notice,
+      .scanner-well.duplicate
+    ) {
+    background: #483827;
+    color: #ffe2b9;
+  }
+  .gather-dark
+    :is(.reg-alert, .scanner-well.error, .msg-page [role='alert'], .schedule-preview.cancelling) {
+    background: #472d33;
+    color: #ffc8c8;
+  }
+  .gather-dark :is(.workspace, .dialog-panel) [role='alert'] {
+    color: #ffc8c8;
+  }
+  .gather-dark .register-dialog {
+    --reg-muted: var(--muted);
+    --reg-border: var(--edge);
+  }
+  .gather-dark :is(.card-design, .bulk-prints, .membership-card, .kiosk) {
+    color-scheme: light;
+    --green: #116953;
+    --pine: #103d35;
+    --muted: #69777c;
+    --edge: #e2e8e6;
+  }
+  .gather-dark .card-design small {
+    color: #495953;
+  }
+  .gather-dark .toast {
+    background: #103d35;
+    color: white;
+  }
+  .gather-dark .directory-calendar .dates button[aria-pressed='true'] {
+    background: #116953;
+    color: white;
+  }
+  .gather-dark .sidebar {
+    --green: #116953;
+    --pine: #103d35;
+  }
+  :root.gather-contrast {
+    --edge: #657b75;
+    --muted: #3a5250;
+  }
+  :root.gather-contrast.gather-dark {
+    --edge: #96b5af;
+    --muted: #d3e4e0;
+  }
+  .gather-contrast :is(.btn-outline, select, input, textarea, .search-field, .global-search, td, th) {
+    border-color: var(--edge) !important;
+  }
+  .gather-contrast :focus-visible,
+  .gather-dark :focus-visible {
+    outline: 3px solid #f5b94a !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px #223533;
+  }
+}
+.gather-reduce-motion *,
+.gather-reduce-motion *::before,
+.gather-reduce-motion *::after {
+  scroll-behavior: auto !important;
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace *,
+  .dialog-panel,
+  .dialog-backdrop {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.notice-form label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.notice-board summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 580;
+}
+.notice-board details > div {
+  border-top: 1px solid var(--edge);
+  padding-block: 10px;
+  margin-top: 10px;
+}
+.notice-board .actions h2 {
+  flex: 1 1 165px;
+}
+.notice-content {
+  display: grid;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.notice-content p {
+  white-space: pre-wrap;
+}
+.gather-dark .msg-page p:not([role='alert']) {
+  color: var(--text);
+}

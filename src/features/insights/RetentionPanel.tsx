@@ -1,15 +1,28 @@
+import { useReportExport } from './useReportExport'
 import { useMemo, useState } from 'react'
 import { FileDown, Users, UserRoundPlus } from 'lucide-react'
 import { retention, type RetentionTotals, type RetentionWindow } from '../../../shared/retention'
 import type { Bootstrap } from '../../../shared/types'
 import { Button, Paginated, PanelTitle } from '../../components/common'
 import { csv, displayDate, download, pct } from '../../lib/analytics'
+import { retentionPeople } from '../../lib/participation'
+import { ReportPeople } from './ReportPeople'
 
 const groups = { members: 'New members', visitors: 'First-time visitors' }
 type Group = keyof typeof groups
 const months = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 
-function ReturnRate({ group, totals, days }: { group: Group; totals: RetentionTotals; days: number }) {
+type WindowProps = { data: Bootstrap; through: string; days: RetentionWindow }
+function returnContext(through: string, days: RetentionWindow) {
+  return days + '-day return window · Through ' + displayDate(through, true)
+}
+function ReturnRate({
+  group,
+  totals,
+  days,
+  data,
+  through,
+}: WindowProps & { group: Group; totals: RetentionTotals }) {
   const { total, retained, pending, uncovered, unanchored } = totals
   const Icon = group === 'members' ? Users : UserRoundPlus
   const anchor = group === 'members' ? 'joining' : 'the first recorded visit'
@@ -17,7 +30,15 @@ function ReturnRate({ group, totals, days }: { group: Group; totals: RetentionTo
     <article className={'return-rate ' + group}>
       <h3>
         <Icon size={18} />
-        {groups[group]}
+        <ReportPeople
+          title={groups[group]}
+          label={groups[group] + ' · ' + retained + ' of ' + total + ' returned'}
+          context={returnContext(through, days)}
+          people={() => retentionPeople(data, through, days, group)}
+          disabled={!(total + pending + uncovered + unanchored)}
+        >
+          {groups[group]}
+        </ReportPeople>
       </h3>
       <div>
         <b>{pct(retained, total)}</b>
@@ -91,6 +112,7 @@ export function RetentionPanel({ data, through }: { data: Bootstrap; through: st
     () => (allowed ? retention(data, through, days) : null),
     [data, through, days, allowed],
   )
+  const { busy, run } = useReportExport('Retention', report)
   if (!report) return null
   const scope = data.user.role === 'leader' ? 'Assigned unit only' : 'Church-wide'
   const cohorts = report.cohorts.filter(
@@ -117,14 +139,34 @@ export function RetentionPanel({ data, through }: { data: Bootstrap; through: st
               ))}
             </select>
           </label>
-          <Button variant="outline" onClick={() => exportReport(report, through, days, scope)}>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run('CSV', report.cohorts.length * 2 + 2, () =>
+                exportReport(report, through, days, scope),
+              )
+            }
+          >
             <FileDown />
             Export retention CSV
           </Button>
         </div>
         <div className="return-rates" aria-live="polite">
-          <ReturnRate group="members" totals={report.members} days={days} />
-          <ReturnRate group="visitors" totals={report.visitors} days={days} />
+          <ReturnRate
+            group="members"
+            totals={report.members}
+            days={days}
+            data={data}
+            through={through}
+          />
+          <ReturnRate
+            group="visitors"
+            totals={report.visitors}
+            days={days}
+            data={data}
+            through={through}
+          />
         </div>
         <div className="return-notes">
           <p>
@@ -172,11 +214,19 @@ export function RetentionPanel({ data, through }: { data: Bootstrap; through: st
             <ul className={'return-months ' + group}>
               {items.map((row) => {
                 const { total, retained, pending, uncovered } = row[group]
+                const month = months.format(new Date(row.month + '-01T00:00:00Z'))
                 return (
                   <li key={row.month}>
-                    <time dateTime={row.month}>
-                      {months.format(new Date(row.month + '-01T00:00:00Z'))}
-                    </time>
+                    <ReportPeople
+                      title={groups[group] + ' · ' + month}
+                      label={
+                        month + ' · ' + groups[group] + ' · ' + retained + ' of ' + total + ' returned'
+                      }
+                      context={returnContext(through, days)}
+                      people={() => retentionPeople(data, through, days, group, { month: row.month })}
+                    >
+                      <time dateTime={row.month}>{month}</time>
+                    </ReportPeople>
                     <span className="return-bar" aria-hidden="true">
                       {total > 0 && <i style={{ width: (retained / total) * 100 + '%' }} />}
                     </span>

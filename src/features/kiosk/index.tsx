@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Church,
   CircleAlert,
@@ -82,9 +82,11 @@ export function Kiosk({ event, onExit }: { event: Service; onExit: () => void })
   const [expanded, setExpanded] = useState(false)
   const [screenError, setScreenError] = useState(false)
   const paused = data.desk?.paused
-  const available = event.date === today()
+  const available = event.date === today() && event.register?.status !== 'closed'
   const allowed = (admin || data.user.role === 'attendance') && available && !paused && station.canScan
-  useEffect(() => {
+  // Suppress staff shortcuts before the kiosk's first interactive frame,
+  // including when the scanner is restored from the offline roster.
+  useLayoutEffect(() => {
     function changed() {
       setExpanded(document.fullscreenElement === root.current)
     }

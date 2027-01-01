@@ -36,11 +36,17 @@ See [running attendance](docs/attendance-operations.md) for the entrance team an
 
 The built app caches its public shell. The browser stores a limited roster, today's attendance and pending scans in encrypted IndexedDB. Use screen-locked, managed devices. An unlocked browser can access its own key. Sessions expire after eight hours. Offline devices learn of revoked access or replaced cards when they reconnect. Never clear browser data with pending records. Sign in again using the same church and officer account to resume synchronization. The app retries on reconnect, when revisiting the tab and every 30 seconds while visible.
 
+## Manage membership and access
+
+- Review [directory quality, group assignments and cards](docs/church-administration.md). Open a profile to set a flexible attendance period or record a card collection.
+- Share the church site’s `/member` address with members. [Member self-service](docs/portal.md) supports linked accounts and optional phone activation. Public registration and phone activation start disabled.
+- Use [security and recovery](docs/governance.md) to review active sessions, role restrictions and recovery checks. Confirm the latest backup and rehearse a restore before upgrading a live workspace.
+
 ## Prepare migration and communications
 
 Use **Members → Import CSV** to map spreadsheet columns and review duplicates. Download the reconciliation file before closing. In **Services → Import attendance**, use it to match old IDs to existing services. Follow the [historical attendance guide](docs/history-import.md) to verify and reconcile the register.
 
-Administrators can use **Messages** to review audiences and rehearse announcements, service reminders or birthday greetings. Live scheduling requires a configured [production gateway](docs/messaging.md) and explicit approval.
+Administrators can use **Messages** to review audiences and rehearse announcements, service reminders, welcome messages and greetings. Live scheduling requires a configured [production gateway](docs/messaging.md) and explicit approval.
 
 ## Explore the separate demo
 
@@ -70,7 +76,7 @@ See the [analytics guide](docs/analytics.md) for metric definitions, report acce
 - The dashboard compares the latest four recorded Sundays with the preceding four. A person attending two services on the same Sunday counts once in the Sunday chart. Service totals count each separate check-in. Empty dates and today's partial results are excluded from Sunday comparisons.
 - Engagement uses six recorded Sundays. Consistent means four or more visits. Occasional means one to three. Members who joined during the window are shown separately. Use **Reports → Engagement** to inspect each score, compare twelve earlier Sundays with the latest six and review declines, improvements and extended absences. Leave, transfers and visitors are excluded from these absence signals.
 - Follow the [pastoral care guide](docs/pastoral-care.md) to welcome visitors, register them as members, assign officers and review participation changes. The in-app bell shows reminders and supervisor requests. Gather escalates cases three days past due and flags unavailable officers immediately. Keep confidential counselling notes out of the system.
-- **Reports** supports 7, 30, 90 and 365 day periods, service filters and CSV export. The participation denominator uses current eligible members and assignments. **Retention** compares new members and first-time visitors using 30-, 60- or 90-day windows. **Ask reports** uses a local question classifier and approved calculations. Try asking “What changed this month?” or “How many visitors returned within 60 days?”
+- **Reports** supports 7, 30, 90 and 365 day periods, service filters and CSV export. Select a supported statistic to review people and take actions. Compare periods or groups in **Compare**. The participation denominator uses current assignments and excludes flexible schedules by default. **Retention** compares new members and first-time visitors using 30-, 60- or 90-day windows. **Ask reports** uses a local question classifier and approved calculations. Try asking “What changed this month?” or “How many visitors returned within 60 days?”
 - **Reports → Intelligence** shows pastors and administrators a Sunday forecast, a planning range, historical error, group comparisons and recommended actions. The [intelligence guide](docs/intelligence.md) explains the twelve-Sunday minimum and how to download a briefing.
 - **Leadership** saves aggregate reports for each completed week and calendar month. Pastors and administrators can print or download them. Administrators can regenerate a report after late synchronization while preserving the original version.
 

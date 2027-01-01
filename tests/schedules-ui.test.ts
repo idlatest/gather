@@ -96,10 +96,14 @@ test('service dialog preserves single check-in, previews month ends, blocks conf
   show()
   edit('name', 'Single service')
   edit('type', 'Special')
+  edit('attendanceTarget', '0')
+  assert(button('Create service').disabled)
+  edit('attendanceTarget', '275')
   fireEvent.click(button('Create service'))
   await waitFor(() => assert(attendance))
   assert.equal(data.events[0].id, attendance)
   assert.equal(data.events[0].type, 'Special')
+  assert.equal(data.events[0].attendanceTarget, 275)
   await api('events', {
     name: 'Choir rehearsal',
     date: '2096-02-29',
@@ -115,6 +119,7 @@ test('service dialog preserves single check-in, previews month ends, blocks conf
   edit('frequency', 'monthly')
   edit('date', '2096-01-31')
   edit('count', '3')
+  edit('attendanceTarget', '80')
   assert.deepEqual(
     [...window.document.querySelectorAll('time')].map((item) => item.dateTime),
     ['2096-01-31', '2096-02-29', '2096-03-31'],
@@ -127,6 +132,7 @@ test('service dialog preserves single check-in, previews month ends, blocks conf
   const series = () =>
     data.events.filter((item) => item.seriesId).sort((a, b) => a.date.localeCompare(b.date))
   assert.equal(series().length, 3)
+  assert(series().every((s) => s.attendanceTarget === 80))
   const second = series()[1]
   show(second)
   edit('date', '2096-03-31')
@@ -137,6 +143,7 @@ test('service dialog preserves single check-in, previews month ends, blocks conf
   await waitFor(() => assert(notices.includes('Service rescheduled.')))
   assert.equal(series()[1].id, second.id)
   assert.equal(series()[1].date, '2096-02-27')
+  assert.equal(series()[1].attendanceTarget, 80)
   show(series()[1])
   fireEvent.click(button('Cancel service'))
   fireEvent.click(screen.getByRole('checkbox'))

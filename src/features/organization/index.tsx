@@ -272,9 +272,9 @@ function Roster({
   )
 }
 
-function Workspace({ families }: { families: boolean }) {
+function Workspace({ families, initialGroup }: { families: boolean; initialGroup: string }) {
   const { data, stats, notify } = useChurch()
-  const [selected, select] = useState('')
+  const [selected, select] = useState(initialGroup)
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<OrgKind | ''>('')
   const [branch, setBranch] = useState('')
@@ -512,9 +512,21 @@ function Workspace({ families }: { families: boolean }) {
   )
 }
 
-export function Organization({ families }: { families: boolean }) {
+export function Organization({
+  families,
+  initialGroup = '',
+}: {
+  families: boolean
+  initialGroup?: string
+}) {
   const { admin, station } = useChurch()
   if (!admin || !station.online)
     return <Empty>Sign in online as a church administrator to manage groups.</Empty>
-  return <Workspace key={families ? 'families' : 'organization'} families={families} />
+  return (
+    <Workspace
+      key={families ? 'families' : 'organization'}
+      families={families}
+      initialGroup={initialGroup}
+    />
+  )
 }

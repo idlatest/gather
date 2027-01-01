@@ -1,19 +1,36 @@
+import { printReport, useReportExport } from './useReportExport'
 import { useEffect, useState } from 'react'
-import { CalendarClock, Download, Printer, RefreshCw } from 'lucide-react'
-import type { SavedReport } from '../../../shared/leadership'
+import { CalendarClock, Download, Printer, RefreshCw, Users } from 'lucide-react'
+import {
+  leadershipDateError,
+  type GeneratedReport,
+  type ReportDocument,
+  type SavedReport,
+} from '../../../shared/leadership'
 import { Button, Dialog, Empty, useChurch } from '../../components/common'
 import { api, message } from '../../lib/api'
-import { download, today } from '../../lib/analytics'
-import { generatedAt, reportDetails, reportRange, reportText, reportTitle } from '../../lib/report-text'
+import { leadershipPeople } from '../../lib/leadership-people'
+import { ReportPeople } from './ReportPeople'
+import { dayOffset, download, today } from '../../lib/analytics'
+import {
+  generatedAt,
+  reportDetails,
+  reportFilename,
+  reportRange,
+  reportText,
+  reportTitle,
+} from '../../lib/report-text'
 
-function Document({ saved }: { saved: SavedReport }) {
-  const { church, go } = useChurch()
+function Document({ saved }: { saved: ReportDocument }) {
+  const { church, go, station, stats, data } = useChurch()
   const { report } = saved
   const { current, period } = report
+  const lists = leadershipPeople(station.data!, stats.confirmedByEvent, report)
   const { summary, metrics, observations, actions, footnote } = reportDetails(report)
   return (
     <article className="surface leadership-paper" aria-label={reportTitle(period)}>
-      <header>
+      <header style={{ borderColor: data.branding?.accent }}>
+        {data.branding?.logo && <img src={data.branding.logo} alt="" width={48} height={48} />}
         <div>
           <p>{church}</p>
           <h2>{reportTitle(period)}</h2>
@@ -24,12 +41,33 @@ function Document({ saved }: { saved: SavedReport }) {
       <div className="paper-metrics">
         {metrics.map((m) => (
           <div key={m.title}>
-            <h3>{m.title}</h3>
+            <h3>
+              {lists && m.value !== '—' && m.value !== 0 ? (
+                <ReportPeople
+                  title={m.title}
+                  label={[m.title, m.value, m.note].join(' ')}
+                  context={
+                    reportRange(period) + ' · ' + m.value + ' ' + m.title.toLowerCase() + ' · ' + m.note
+                  }
+                  people={lists[m.key]}
+                  initial={m.key === 'reach' ? 'Attended' : undefined}
+                >
+                  {m.title}
+                </ReportPeople>
+              ) : (
+                m.title
+              )}
+            </h3>
             <strong>{m.value}</strong>
             <small>{m.note}</small>
           </div>
         ))}
       </div>
+      {period.kind === 'custom' && !lists && (
+        <p className="callout warning actions" role="status">
+          The workspace and report totals differ. Sync and apply the dates again to view people.
+        </p>
+      )}
       <section className="paper-section">
         <h3>Attendance comparison</h3>
         <p>{summary}</p>
@@ -80,8 +118,75 @@ function Document({ saved }: { saved: SavedReport }) {
   )
 }
 
+function ReportActions({ saved }: { saved: ReportDocument }) {
+  const { church } = useChurch()
+  const filename = reportFilename(saved)
+  const { busy, run } = useReportExport('Leadership', saved)
+  async function excel(current: () => boolean) {
+    const { serviceWorkbook } = await import('../../lib/service-workbook')
+    const { report } = saved
+    const { metrics, summary, observations, actions, footnote } = reportDetails(report)
+    const file = await serviceWorkbook([
+      {
+        name: 'Summary',
+        rows: [
+          [church, reportTitle(report.period), reportRange(report.period)],
+          ['Generated', generatedAt(saved), ''],
+          ...metrics.map((m) => [m.title, m.value, m.note]),
+          ['Comparison', summary, reportRange(report.previous)],
+          ...observations.map((o) => [o.title, o.detail, o.note]),
+          ...actions.map((action) => ['Suggested action', action, '']),
+          ['Notes', footnote, ''],
+        ],
+      },
+      {
+        name: 'Services',
+        rows: [
+          ['Period', 'Service type', 'Scheduled', 'Recorded', 'Check-ins'],
+          ...[report.current, report.prior].flatMap((part, i) =>
+            part.byType.map((row) => [
+              i ? 'Previous' : 'Current',
+              row.type,
+              row.scheduled,
+              row.recorded,
+              row.checkIns,
+            ]),
+          ),
+        ],
+      },
+    ])
+    if (current()) download(filename + '.xlsx', file)
+  }
+  return (
+    <>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() =>
+          void run('Text', 1, () =>
+            download(filename + '.txt', reportText(saved, church), 'text/plain;charset=utf-8'),
+          )
+        }
+      >
+        <Download />
+        Download report
+      </Button>
+      <Button variant="outline" disabled={busy} onClick={() => void run('Excel', 1, excel)}>
+        <Download />
+        Export Excel
+      </Button>
+      <Button disabled={busy} onClick={() => void run('Print', 1, () => printReport(filename))}>
+        <Printer />
+        Print or save PDF
+      </Button>
+    </>
+  )
+}
+
+type RangeResult = { loading?: boolean; error?: string; report?: GeneratedReport }
+
 export function LeadershipPanel() {
-  const { admin, manageCare, church, notify, station } = useChurch()
+  const { admin, manageCare, notify, station } = useChurch()
   const [reports, setReports] = useState<SavedReport[]>()
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
@@ -90,6 +195,9 @@ export function LeadershipPanel() {
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState('')
   const day = today()
+  const [custom, setCustom] = useState(false)
+  const [dates, setDates] = useState(() => ({ start: dayOffset(day, -30), end: dayOffset(day, -1) }))
+  const [range, setRange] = useState<RangeResult>({})
   useEffect(() => {
     if (!manageCare) return
     let alive = true
@@ -106,18 +214,23 @@ export function LeadershipPanel() {
     }
   }, [manageCare, retry, day])
   if (!manageCare) return null
-  if (error)
-    return (
-      <div className="callout warning" role="alert">
-        {error}
-        <Button size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>
-          Retry
-        </Button>
-      </div>
-    )
-  if (!reports) return <p role="status">Opening leadership reports…</p>
-  const active = reports.find((r) => r.id === selected) ?? reports[0]
-  if (!active) return <Empty>No completed reporting periods yet.</Empty>
+  const archived = !error && reports ? (reports.find((r) => r.id === selected) ?? reports[0]) : undefined
+  const active = custom ? range.report : archived
+  const invalid = leadershipDateError(dates, day)
+  async function applyDates(selection = dates) {
+    if (range.loading || leadershipDateError(selection, day)) return
+    setDates(selection)
+    setCustom(true)
+    setRange({ loading: true })
+    try {
+      const report = await api<GeneratedReport>(
+        'reports/leadership/range?' + new URLSearchParams(selection),
+      )
+      setRange({ report })
+    } catch (error) {
+      setRange({ error: message(error) })
+    }
+  }
   async function regenerate(report: SavedReport) {
     if (saving) return
     setSaving(true)
@@ -141,60 +254,119 @@ export function LeadershipPanel() {
     <>
       <section className="surface leadership-tools">
         <div className="toolbar">
-          <select
-            className="grow-select"
-            aria-label="Saved leadership report"
-            value={active.id}
-            onChange={(e) => setSelected(e.target.value)}
+          <div className="tabs" role="group" aria-label="Leadership report period">
+            <button aria-pressed={!custom} onClick={() => setCustom(false)}>
+              Saved reports
+            </button>
+            <button aria-pressed={custom} onClick={() => setCustom(true)}>
+              Date range
+            </button>
+          </div>
+          {active && <ReportActions saved={active} />}
+        </div>
+        {custom ? (
+          <form
+            className="toolbar leadership-dates"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void applyDates()
+            }}
           >
-            {reports.map((saved) => (
-              <option value={saved.id} key={saved.id}>
-                {saved.report.period.kind === 'weekly' ? 'Weekly' : 'Monthly'} ·{' '}
-                {reportRange(saved.report.period)}
-              </option>
+            {(['start', 'end'] as const).map((key) => (
+              <label key={key} className="inline-label">
+                {key === 'start' ? 'Start date' : 'End date'}
+                <input
+                  type="date"
+                  required
+                  disabled={range.loading}
+                  max={day}
+                  value={dates[key]}
+                  onChange={(event) => {
+                    setDates({ ...dates, [key]: event.target.value })
+                    setRange({})
+                  }}
+                />
+              </label>
             ))}
-          </select>
-          {admin && (
+            <Button type="submit" disabled={range.loading || !!invalid}>
+              {range.loading ? 'Calculating…' : 'Apply dates'}
+            </Button>
+            {(invalid || range.error) && (
+              <p role="alert" className="callout warning">
+                {invalid || range.error}
+              </p>
+            )}
+          </form>
+        ) : error ? (
+          <div className="callout warning" role="alert">
+            {error}
+            <Button size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>
+              Retry
+            </Button>
+          </div>
+        ) : !reports ? (
+          <p role="status">Opening leadership reports…</p>
+        ) : !archived ? (
+          <Empty>No completed reporting periods yet.</Empty>
+        ) : (
+          <div className="toolbar">
+            <select
+              className="grow-select"
+              aria-label="Saved leadership report"
+              value={archived.id}
+              onChange={(e) => setSelected(e.target.value)}
+            >
+              {reports.map((saved) => (
+                <option value={saved.id} key={saved.id}>
+                  {saved.report.period.kind === 'weekly' ? 'Weekly' : 'Monthly'} ·{' '}
+                  {reportRange(saved.report.period)}
+                </option>
+              ))}
+            </select>
             <Button
               variant="outline"
+              disabled={range.loading}
               onClick={() => {
-                setRefresh(active)
-                setFailure('')
+                const { start, end } = archived.report.period
+                void applyDates({ start, end })
               }}
             >
-              <RefreshCw />
-              Regenerate
+              <Users />
+              View people for these dates
             </Button>
-          )}
-          <Button
-            variant="outline"
-            onClick={() =>
-              download(
-                'leadership-' + active.id + '-v' + active.version + '.txt',
-                reportText(active, church),
-                'text/plain;charset=utf-8',
-              )
-            }
-          >
-            <Download />
-            Download report
-          </Button>
-          <Button onClick={() => window.print()}>
-            <Printer />
-            Print or save PDF
-          </Button>
-        </div>
+            {admin && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setRefresh(archived)
+                  setFailure('')
+                }}
+              >
+                <RefreshCw />
+                Regenerate
+              </Button>
+            )}
+          </div>
+        )}
         <div className="paper-schedule">
           <CalendarClock size={17} />
-          <span>
-            Gather saves a report after each week and month ends in Lagos.{' '}
-            {admin
-              ? 'Regenerate after late uploads or corrections.'
-              : 'Ask an administrator to regenerate it after late uploads or corrections.'}
-          </span>
+          {custom ? (
+            <span>
+              Both dates are included in Lagos time. Compare with the previous equal number of days.
+              Select a figure with an arrow to view people. Custom reports are not archived.
+            </span>
+          ) : (
+            <span>
+              Gather saves weekly and monthly totals. Viewing people uses live records for the same
+              dates, so late uploads can change the numbers.{' '}
+              {admin
+                ? 'Regenerate after late uploads or corrections.'
+                : 'Ask an administrator to regenerate it after late uploads or corrections.'}
+            </span>
+          )}
         </div>
       </section>
-      <Document saved={active} />
+      {active && <Document saved={active} />}
       {refresh && (
         <Dialog
           title="Regenerate report"

@@ -138,3 +138,41 @@ test('pastoral review uses server permission and separates integration from a co
   data.tasks.push({ ...task, id: 'integration', kind: 'New member integration', status: 'In progress' })
   assert.equal(reason(), undefined)
 })
+
+test('flexible schedules keep recorded visits and prevent false alerts during and after time away', () => {
+  const data = fixture()
+  const regular = data.members[0]
+  regular.registrationType = 'Distant Member'
+  const away = data.members.find((m) => m.id === 'absent')!
+  away.attendanceExpectation = { mode: 'flexible', from: '2026-12-01', until: '2026-12-26' }
+  const now = '2026-12-29'
+  const stats = summarize(data, now)
+  assert.equal(stats.sundays[0].total, 2)
+  assert.ok(!stats.engagement.some((row) => row.member.id === regular.id))
+  assert.equal(
+    stats.engagement.find((row) => row.member.id === away.id)?.pattern,
+    'Insufficient history',
+  )
+  assert.ok(!stats.alerts.some((row) => row.member.id === away.id))
+  regular.attendanceExpectation = { mode: 'regular' }
+  away.attendanceExpectation.until = '2026-12-31'
+  const updated = summarize(data, now)
+  assert.equal(updated.engagement.find((row) => row.member.id === regular.id)?.score, 100)
+  assert.ok(!updated.engagement.some((row) => row.member.id === away.id))
+})
+
+test('operational answers use scoped counts, approved links and fixed questions', () => {
+  const data = fixture()
+  data.cardPrints = {}
+  data.portalPending = 3
+  const day = '2026-12-29'
+  const ask = (query: string) => leadershipBrief(data, summarize(data, day), day).answer(query)
+  assert.equal(ask('How many services need reconciliation?')?.action?.page, 'Services')
+  assert.match(ask('how many member requests are pending')!.answer, /^3 member portal/)
+  assert.equal(ask('How many cards are ready for collection?')?.action?.page, 'Members')
+  assert.equal(ask('How many cards are ready for collection for Example?'), undefined)
+  assert.equal(ask('How many members have declining attendance?')?.action?.section, 'engagement')
+  data.user.role = 'pastor'
+  assert.equal(ask('How many member requests are pending?'), undefined)
+  assert.equal(ask('How many members are missing phone numbers?'), undefined)
+})

@@ -16,6 +16,21 @@
   flex: none;
   color: var(--green);
 }
+.leadership-tools .tabs {
+  margin-right: auto;
+}
+.leadership-tools .toolbar + .toolbar {
+  padding-top: 0;
+}
+.leadership-dates .inline-label {
+  flex: 1 1 250px;
+}
+.leadership-dates input {
+  flex: 1;
+}
+.leadership-dates .callout {
+  flex-basis: 100%;
+}
 .leadership-paper {
   --paper-inset: clamp(20px, 3vw, 42px);
   color: #263637;
@@ -151,6 +166,17 @@
     flex: 1;
     font-size: 12px;
     padding-inline: 10px;
+  }
+  .leadership-tools .tabs {
+    width: 100%;
+  }
+  .leadership-tools .tabs button {
+    flex: 1;
+  }
+  .leadership-dates .inline-label {
+    display: grid;
+    grid-template-columns: 70px minmax(0, 1fr);
+    flex-basis: 100%;
   }
   .leadership-paper .paper-bars li {
     flex-wrap: wrap;

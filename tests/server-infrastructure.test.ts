@@ -108,6 +108,27 @@ test(
       assert.equal(res.statusCode, 200, res.body.slice(0, 120))
       return res.json<T>()
     }
+    // Two independent cookies for one administrator, shared between instances.
+    const listing = await second.inject({ url: '/api/security/sessions', cookies })
+    assert.equal(listing.statusCode, 200)
+    const inventory = listing.json<{ id: string; current: boolean }[]>()
+    assert.equal(inventory.length, 2)
+    assert.equal(inventory.filter((session) => session.current).length, 1)
+    assert(!listing.body.includes(setup.cookies[0].value))
+    const other = inventory.find((session) => !session.current)!
+    await post(api, 'security/sessions/' + other.id + '/revoke', {})
+    assert.equal(
+      (
+        await second.inject({
+          url: '/api/bootstrap',
+          cookies: { [setup.cookies[0].name]: setup.cookies[0].value },
+        })
+      ).statusCode,
+      401,
+    )
+    const security = await api.inject({ url: '/api/security', cookies })
+    assert.equal(security.statusCode, 200)
+    assert(security.json().databaseBytes > 0)
     const member = await post<Member>(api, 'members', {
       firstName: 'Test',
       surname: 'Visitor',

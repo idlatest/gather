@@ -4,6 +4,7 @@ import type { Member, MemberInput, OrgUnit, OrgKind, OrgSettings } from '../../.
 import { extraKeys, isEnabled, maxAssignments, unitNames } from '../../../shared/organization'
 import { duplicateDirectory } from '../../../shared/dedup'
 import { membershipId } from '../../lib/analytics'
+import { reviewFields } from '../../../shared/portal'
 import {
   channels,
   cleanInput,
@@ -49,13 +50,10 @@ type FieldOptions = {
 const steps = ['Personal details', 'Church & care', 'Declaration']
 const finalFields = new Set(['consent', 'contactConsent', 'signature', 'signedDate', 'reason'])
 const adminFields = new Set([
+  ...Object.keys(reviewFields),
   'registrationType',
   'registrationDate',
   'status',
-  'department',
-  'committee',
-  'fellowship',
-  'zone',
   'branch',
   'household',
   'relationship',
@@ -414,7 +412,7 @@ export function RegistrationDialog({
             )}
             {selfService && !final && (
               <p className="reg-wide reg-info">
-                Contact an administrator to update membership details or assignments.
+                Use Member requests to correct identity, contact or church details.
               </p>
             )}
             {step === 0 && (
@@ -502,6 +500,18 @@ export function RegistrationDialog({
                   </>
                 )}
                 {field('preferredChannel', 'Preferred contact method', { options: channels })}
+                {short &&
+                  value.preferredChannel === 'WhatsApp' &&
+                  field('whatsapp', 'WhatsApp number', { type: 'tel' })}
+                {short && (value.contactConsent || value.dob) && (
+                  <>
+                    {field('dob', 'Date of birth (optional)', { type: 'date' })}
+                    <p>
+                      Automated visitor welcomes require a confirmed adult birth date and contact
+                      permission.
+                    </p>
+                  </>
+                )}
                 {!short && (
                   <>
                     <h3 className="reg-wide">Residential address</h3>

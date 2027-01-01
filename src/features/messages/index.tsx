@@ -1,3 +1,4 @@
+import { NoticeBoard } from '../workspace/NoticeBoard'
 import { unitNames, isEnabled } from '../../../shared/organization'
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarClock, MailCheck, RefreshCw, ShieldCheck, Users } from 'lucide-react'
@@ -19,7 +20,7 @@ function initialDraft(): MessageDraft {
   return { kind: 'Announcement', date: next.slice(0, 10), time: next.slice(11, 16), text: '' }
 }
 
-function Audience({ preview }: { preview: MessagePreview }) {
+function Audience({ preview }: { preview: Omit<MessagePreview, 'ticket'> }) {
   const { stats } = useChurch()
   const { audience, recipients, body } = preview
   const excluded = Object.values(audience.excluded).reduce((n, count) => n + count, 0)
@@ -109,9 +110,24 @@ function DeliveryIssues({ batchId }: { batchId: string }) {
   )
 }
 
-export function Messages() {
+const templates = {
+  Announcement: 'Join us for our upcoming church gathering. We look forward to seeing you.',
+  Birthday: 'Happy birthday! Your church family wishes you a joyful year ahead.',
+  Anniversary: 'Happy anniversary from your church family. Wishing you many more years of joy together.',
+  'Service reminder':
+    'We look forward to worshipping together. Please bring your membership card if available.',
+  'Visitor welcome':
+    'Thank you for visiting us. We hope you felt welcome and would be glad to see you again.',
+}
+export function Messages({
+  initialIds,
+  onConsumed,
+}: { initialIds?: string[]; onConsumed?: () => void } = {}) {
   const { data, notify } = useChurch()
-  const [draft, setDraft] = useState(initialDraft)
+  const [draft, setDraft] = useState<MessageDraft>(() => ({ ...initialDraft(), memberIds: initialIds }))
+  useEffect(() => {
+    if (initialIds) onConsumed?.()
+  }, [initialIds, onConsumed])
   const [preview, setPreview] = useState<MessagePreview>()
   const [status, setStatus] = useState<MessageStatus>()
   const [approved, setApproved] = useState(false)
@@ -182,10 +198,38 @@ export function Messages() {
   function save(live: boolean) {
     if (!preview || !preview.audience.total || (live && (!preview.live || !approved))) return
     void run(async () => {
-      await api('messages', { draft, ticket: preview.ticket, live, confirmed: true })
-      edit(initialDraft())
+      const result = await api<{ pending?: boolean }>('messages', {
+        draft,
+        ticket: preview.ticket,
+        live,
+        confirmed: true,
+      })
+      setDraft(initialDraft())
+      setPreview(undefined)
+      setApproved(false)
       refresh()
-      notify(live ? 'Message scheduled.' : 'Rehearsal saved. No messages sent.')
+      notify(
+        result?.pending
+          ? 'Submitted for independent approval.'
+          : live
+            ? 'Message scheduled.'
+            : 'Rehearsal saved. No messages sent.',
+      )
+    })
+  }
+  function decide(id: string, decision: 'approve' | 'withdraw') {
+    if (
+      !window.confirm(
+        decision === 'approve'
+          ? 'Schedule this live message for the reviewed audience?'
+          : 'Withdraw this request without sending?',
+      )
+    )
+      return
+    void run(async () => {
+      await api('messages/' + id + '/decision', { decision })
+      refresh()
+      notify(decision === 'approve' ? 'Live message scheduled.' : 'Message request withdrawn.')
     })
   }
   function cancel(id: string) {
@@ -205,7 +249,7 @@ export function Messages() {
     <div className="stack msg-page">
       <PageTitle
         title="Messages"
-        subtitle="Prepare announcements, birthday greetings and service reminders."
+        subtitle="Choose an audience, review permissions and schedule a message."
       >
         {status && (
           <span className="msg-mode">
@@ -214,8 +258,38 @@ export function Messages() {
           </span>
         )}
       </PageTitle>
+      {!!status?.pending?.length && (
+        <section className="surface padded stack">
+          <h2>Awaiting second approval</h2>
+          <p>
+            Only another system administrator can approve a live delivery. Unapproved requests expire at
+            the scheduled time.
+          </p>
+          {status.pending.map((item) => (
+            <details key={item.id} className="ops-section">
+              <summary>
+                {item.author} · {displayDate(item.draft.date, true)} · {item.draft.time} WAT ·{' '}
+                {item.preview.audience.total} recipients
+              </summary>
+              <Audience preview={item.preview} />
+              {item.preview.estimate && <p>Estimated cost ₦{item.preview.estimate.naira.toFixed(2)}</p>}
+              <div className="actions">
+                {!item.own && data.user.role === 'system' && (
+                  <Button disabled={busy} onClick={() => decide(item.id, 'approve')}>
+                    Approve live message
+                  </Button>
+                )}
+                <Button variant="outline" disabled={busy} onClick={() => decide(item.id, 'withdraw')}>
+                  Withdraw request
+                </Button>
+              </div>
+            </details>
+          ))}
+        </section>
+      )}
       {loadError && <p role="alert">Unable to load history. {loadError}</p>}
       {error && <p role="alert">{error}</p>}
+      <NoticeBoard />
       <div className="msg-columns">
         <form
           className="surface padded"
@@ -226,6 +300,20 @@ export function Messages() {
         >
           <fieldset className="stack" disabled={busy}>
             <h2>Compose message</h2>
+            {draft.memberIds && (
+              <div className="callout">
+                <strong>{draft.memberIds.length} selected for this message</strong>
+                <p>Only these people will be considered. Review exclusions before approval.</p>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() => edit({ memberIds: undefined })}
+                >
+                  Remove selection filter
+                </Button>
+              </div>
+            )}
             <div className="msg-fields">
               <label>
                 Message type
@@ -293,6 +381,51 @@ export function Messages() {
                 </select>
               </label>
             )}
+            <div className="msg-fields">
+              {(['committee', 'zone'] as const).map((kind) => (
+                <label key={kind}>
+                  {kind === 'zone' ? 'Zone' : 'Committee'}
+                  <select
+                    value={draft[kind] ?? ''}
+                    onChange={(e) => edit({ [kind]: e.target.value || undefined })}
+                  >
+                    <option value="">All {kind}s</option>
+                    {[...new Set(data.members.flatMap((m) => unitNames(m, kind)))].sort().map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <label>
+              Use a template
+              <select
+                value=""
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (value && (!draft.text || window.confirm('Replace the current message text?')))
+                    edit({ text: value })
+                }}
+              >
+                <option value="">Choose text…</option>
+                <option value={templates[draft.kind]}>Suggested {draft.kind.toLowerCase()}</option>
+                {status?.batches
+                  .filter((b) => b.draft.kind === draft.kind)
+                  .slice(0, 10)
+                  .map((b) => (
+                    <option key={b.id} value={b.draft.text}>
+                      {b.draft.text.slice(0, 55)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {draft.kind === 'Anniversary' && <p>Matches wedding anniversaries on the selected date.</p>}
+            {draft.kind === 'Visitor welcome' && (
+              <p>
+                First-time visitors registered in the preceding 30 days, including the send date, with
+                adult age and contact permission recorded.
+              </p>
+            )}
             {draft.kind === 'Birthday' && (
               <p>Only people with a birthday on the selected date will be included.</p>
             )}
@@ -334,6 +467,13 @@ export function Messages() {
           {(preview ? !preview.live : status && !status.enabled) && (
             <p className="msg-note">No delivery gateway is enabled. Rehearsals never send messages.</p>
           )}
+          {preview?.estimate && (
+            <p className="msg-note">
+              Estimated cost ₦{preview.estimate.naira.toFixed(2)}{' '}
+              {preview.estimate.limit !== undefined && ' · Batch limit ₦' + preview.estimate.limit}.
+              Check actual provider charges.
+            </p>
+          )}
           {preview && preview.audience.total > 0 && (
             <>
               <Button variant="outline" disabled={busy} onClick={() => save(false)}>
@@ -351,9 +491,16 @@ export function Messages() {
                     I approve live delivery to {preview.audience.total} recipients on{' '}
                     {displayDate(draft.date, true)} at {draft.time} WAT.
                   </label>
-                  <Button disabled={busy || !approved} onClick={() => save(true)}>
+                  <Button
+                    disabled={
+                      busy ||
+                      !approved ||
+                      !!(preview.estimate?.limit && preview.estimate.naira > preview.estimate.limit)
+                    }
+                    onClick={() => save(true)}
+                  >
                     <CalendarClock />
-                    Schedule live message
+                    {preview.requiresApproval ? 'Request independent approval' : 'Schedule live message'}
                   </Button>
                 </>
               )}
@@ -373,7 +520,15 @@ export function Messages() {
           <article className="stack" key={b.id}>
             <div className="msg-row">
               <h3>
-                {b.draft.kind} · {b.draft.department || 'All eligible members'}
+                {b.draft.kind} ·{' '}
+                {[
+                  b.draft.department,
+                  b.draft.committee,
+                  b.draft.zone,
+                  b.draft.memberIds && 'Selected people',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || 'All eligible recipients'}
               </h3>
               <span className="msg-mode">{b.live ? 'Live' : 'Rehearsal'}</span>
             </div>

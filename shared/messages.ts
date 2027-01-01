@@ -1,10 +1,19 @@
-export const messageKinds = ['Announcement', 'Birthday', 'Service reminder'] as const
+export const messageKinds = [
+  'Announcement',
+  'Birthday',
+  'Anniversary',
+  'Visitor welcome',
+  'Service reminder',
+] as const
 export type MessageDraft = {
   kind: (typeof messageKinds)[number]
   date: string
   time: string
   text: string
   department?: string
+  committee?: string
+  zone?: string
+  memberIds?: string[]
   serviceId?: string
 }
 export const channels = ['Email', 'SMS', 'WhatsApp'] as const
@@ -23,6 +32,8 @@ export type Audience = {
   excluded: Record<Exclusion, number>
 }
 export type MessagePreview = {
+  requiresApproval?: boolean
+  estimate?: { naira: number; limit?: number }
   ticket: string
   live: boolean
   body: string
@@ -33,6 +44,7 @@ export const deliveryStates = [
   'Waiting',
   'Sending',
   'Accepted',
+  'Delivered',
   'Skipped',
   'Cancelled',
   'Failed',
@@ -47,6 +59,14 @@ export type MessageBatch = {
   author: string
   audience: Audience
   live: boolean
-  counts: Record<DeliveryState, number>
+  counts: Record<Exclude<DeliveryState, 'Delivered'>, number> & { Delivered?: number }
 }
-export type MessageStatus = { enabled: boolean; batches: MessageBatch[] }
+export type PendingMessage = {
+  id: string
+  author: string
+  createdAt: string
+  draft: MessageDraft
+  preview: Omit<MessagePreview, 'ticket'>
+  own: boolean
+}
+export type MessageStatus = { enabled: boolean; batches: MessageBatch[]; pending?: PendingMessage[] }

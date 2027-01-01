@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Download, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react'
+import { ReportPeople } from './ReportPeople'
+import { printReport, useReportExport } from './useReportExport'
+import { ArrowDownRight, Download, FileSpreadsheet, Printer, RefreshCw } from 'lucide-react'
 import { Button, Empty, Paginated, SearchBox, useChurch } from '../../components/common'
 import { csv, displayDate, download, eventOrder, today } from '../../lib/analytics'
 import { ServiceCharts } from './ReportCharts'
@@ -83,7 +85,21 @@ function usePrinting() {
   return printing
 }
 
-function Register({ rows, leader }: { rows: RegisterEntry[]; leader: boolean }) {
+function Register({
+  rows,
+  leader,
+  printing,
+}: {
+  rows: RegisterEntry[]
+  leader: boolean
+  printing?: boolean
+}) {
+  const { station, open } = useChurch()
+  function viewProfile(number: string) {
+    const member = station.data?.members.find((m) => m.publicId === number)
+    if (member) open({ type: 'member', member })
+  }
+
   return (
     <div className="scroll-table">
       <table aria-label="Attendance register">
@@ -105,7 +121,18 @@ function Register({ rows, leader }: { rows: RegisterEntry[]; leader: boolean }) 
           {rows.map((entry, index) => (
             <tr key={entry.number || index}>
               <td>
-                <b>{entry.name}</b>
+                {printing || !entry.number ? (
+                  <b>{entry.name}</b>
+                ) : (
+                  <button
+                    type="button"
+                    className="register-profile"
+                    aria-label={'View profile for ' + entry.name + ' · ' + entry.number}
+                    onClick={() => viewProfile(entry.number)}
+                  >
+                    {entry.name}
+                  </button>
+                )}
                 <small>{entry.number}</small>
               </td>
               {!leader && (
@@ -128,10 +155,12 @@ function Register({ rows, leader }: { rows: RegisterEntry[]; leader: boolean }) 
 }
 
 function ServiceDocument({ report }: { report: ServiceReport }) {
-  const { church, notify } = useChurch()
-  const { service, rows, breakdowns, leader } = report
+  const { church, data } = useChurch()
+  const { service, rows, breakdowns, leader, plan } = report
   const [filter, setFilter] = useState(initialFilter)
-  const [saving, setSaving] = useState(false)
+  const revision = useMemo(() => [report, filter, church], [report, filter, church])
+  const { saving, run } = useReportExport('Service attendance', revision)
+  const registerHeading = useRef<HTMLHeadingElement>(null)
   const printing = usePrinting()
   const summaryOnly = filter.status === 'summary'
   const filtered = useMemo(() => filterRegister(rows, filter), [rows, filter])
@@ -150,28 +179,64 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
     '-' +
     filter.status
   const scope = registerScope(report, filter)
+  const metrics = [
+    ['Total present', report.total, 'attendees'],
+    ['Members present', report.members, 'present'],
+    ['Visitors', report.visitors, 'visitors'],
+    [report.missing, report.absent, 'absent'],
+  ] as const
 
-  function exportCsv() {
-    const sections = serviceSheets(report, church, filter).map((s) => csv(s.rows))
-    download(filename + '.csv', '\uFEFF' + sections.join('\r\n\r\n'))
-  }
-  async function exportWorkbook() {
-    setSaving(true)
-    try {
-      const { serviceWorkbook } = await import('../../lib/service-workbook')
-      download(filename + '.xlsx', await serviceWorkbook(serviceSheets(report, church, filter)))
-    } catch {
-      notify('Unable to prepare Excel file. Try exporting CSV.')
-    } finally {
-      setSaving(false)
+  function registerLink(label: string, count: number | null, status: string, group?: string) {
+    if (!count || printing || summaryOnly || (group && group !== 'Zone' && group !== 'Committee'))
+      return <span>{label}</span>
+    const view = () => {
+      setFilter({
+        ...initialFilter,
+        status,
+        zone: group === 'Zone' ? label : '',
+        committee: group === 'Committee' ? label : '',
+      })
+      registerHeading.current?.focus({ preventScroll: true })
+      window.requestAnimationFrame?.(() => registerHeading.current?.scrollIntoView?.({ block: 'start' }))
     }
+    return (
+      <button
+        type="button"
+        className="register-link"
+        aria-label={[group, label, count, 'View in attendance register'].filter(Boolean).join(' · ')}
+        onClick={view}
+      >
+        {label}
+        <ArrowDownRight size={15} aria-hidden />
+      </button>
+    )
   }
 
+  function exportFile(format: 'CSV' | 'Excel' | 'Print') {
+    return run(format, filtered.length, async (current) => {
+      if (format === 'Print') return printReport(filename)
+      const sheets = serviceSheets(report, church, filter)
+      if (format === 'CSV')
+        return download(filename + '.csv', '\uFEFF' + sheets.map((s) => csv(s.rows)).join('\r\n\r\n'))
+      const { serviceWorkbook } = await import('../../lib/service-workbook')
+      const workbook = await serviceWorkbook(sheets)
+      if (current()) download(filename + '.xlsx', workbook)
+    })
+  }
   return (
     <>
       <header className="service-heading">
         <div>
           <p>
+            {data.branding?.logo && (
+              <img
+                alt=""
+                src={data.branding.logo}
+                width={34}
+                height={34}
+                style={{ display: 'inline-block', objectFit: 'contain', marginRight: 8 }}
+              />
+            )}
             {church} · {report.scope}
           </p>
           <h2>{service.name}</h2>
@@ -183,14 +248,14 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
         </div>
         <div className="service-exports">
           <div className="actions">
-            <Button variant="outline" onClick={exportCsv}>
+            <Button variant="outline" disabled={!!saving} onClick={() => void exportFile('CSV')}>
               <Download /> Export CSV
             </Button>
-            <Button variant="outline" disabled={saving} onClick={exportWorkbook}>
+            <Button variant="outline" disabled={!!saving} onClick={() => void exportFile('Excel')}>
               <FileSpreadsheet />
-              {saving ? 'Preparing Excel…' : 'Export Excel'}
+              {saving === 'Excel' ? 'Preparing Excel…' : 'Export Excel'}
             </Button>
-            <Button onClick={() => window.print()}>
+            <Button disabled={!!saving} onClick={() => void exportFile('Print')}>
               <Printer /> Print or save PDF
             </Button>
           </div>
@@ -208,27 +273,49 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
         </div>
       </header>
       <div className="paper-metrics">
-        <div>
-          <h3>Total present</h3>
-          <strong>{report.total}</strong>
-          <small>
-            {report.qr} QR · {report.manual} manual
-          </small>
-        </div>
-        <div>
-          <h3>Members present</h3>
-          <strong>{report.members}</strong>
-        </div>
-        <div>
-          <h3>Visitors</h3>
-          <strong>{report.visitors}</strong>
-        </div>
-        <div>
-          <h3>{report.missing}</h3>
-          <strong>{report.absent ?? '—'}</strong>
-        </div>
+        {metrics.map(([label, count, status]) => (
+          <div key={status}>
+            <h3>{registerLink(label, count, status)}</h3>
+            <strong>{count ?? '—'}</strong>
+            {status === 'attendees' && (
+              <small>
+                {report.qr} QR · {report.manual} manual
+              </small>
+            )}
+          </div>
+        ))}
       </div>
-      <p className="service-notes">{report.notes.join(' ')}</p>
+      {plan && (
+        <section className="service-plan" aria-label="Attendance target">
+          <h3>Attendance target · {plan.goal}</h3>
+          {plan.actuals.map(({ label, count, percent, delta }) => (
+            <div key={label}>
+              <span>{label}</span>
+              <span className="paper-track" aria-hidden>
+                <i style={{ width: Math.min(100, (count * 100) / plan.goal) + '%' }} />
+              </span>
+              <strong>
+                {count} of {plan.goal} · {percent}
+              </strong>
+              <span>
+                {delta === 0
+                  ? 'Target met'
+                  : Math.abs(delta) + (delta > 0 ? ' above target' : ' below target')}
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+      <p className="service-notes">
+        {!!report.total && !printing && (
+          <b>
+            {summaryOnly
+              ? 'Change Register status from Summary only to view names.'
+              : 'Select a count with an arrow to replace the register filters and see who is included.'}{' '}
+          </b>
+        )}
+        {report.notes.join(' ')}
+      </p>
       <ServiceCharts report={report} />
       {!!breakdowns.length && (
         <section className="service-breakdowns">
@@ -240,7 +327,7 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
                 <ul>
                   {counts.map(([label, count]) => (
                     <li key={label}>
-                      <span>{label}</span>
+                      {registerLink(label, count, 'attendees', title)}
                       <b>{count}</b>
                       <span className="paper-track" aria-hidden>
                         <i style={{ width: (100 * count) / report.total + '%' }} />
@@ -254,7 +341,9 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
         </section>
       )}
       <div className="register-heading">
-        <h3>{summaryOnly ? 'Summary only' : 'Attendance register'}</h3>
+        <h3 tabIndex={-1} ref={registerHeading}>
+          {summaryOnly ? 'Summary only' : 'Attendance register'}
+        </h3>
         <small aria-live="polite">
           {summaryOnly
             ? 'Member names and numbers are excluded from exports.'
@@ -304,6 +393,31 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
               onChange={(search) => setFilter({ ...filter, search })}
               placeholder="Search register"
             />
+            <ReportPeople
+              title="Selected service register"
+              label="Select people from this register"
+              context={service.name + ' · ' + displayDate(service.date, true) + ' · ' + scope}
+              disabled={!filtered.length}
+              people={() => {
+                const members = new Map(
+                  data.members.filter((m) => m.publicId).map((m) => [m.publicId, m]),
+                )
+                return filtered.flatMap((row) => {
+                  const member = members.get(row.number)
+                  return member
+                    ? [
+                        {
+                          member,
+                          category: row.status,
+                          detail: [row.time, row.method].filter(Boolean).join(' · '),
+                        },
+                      ]
+                    : []
+                })
+              }}
+            >
+              Select people
+            </ReportPeople>
           </>
         )}
         {(filter.status !== 'all' || filter.zone || filter.committee || filter.search) && (
@@ -320,7 +434,7 @@ function ServiceDocument({ report }: { report: ServiceReport }) {
           </p>
           {printing ? (
             <div className="service-print-register">
-              <Register rows={filtered} leader={leader} />
+              <Register rows={filtered} leader={leader} printing />
             </div>
           ) : (
             <Paginated

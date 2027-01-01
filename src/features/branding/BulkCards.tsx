@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, Printer } from 'lucide-react'
+import type { Member } from '../../../shared/types'
 import {
   AssignmentFilters,
   matchesUnits,
@@ -14,9 +15,9 @@ import {
   membershipId,
   nameWithMiddle,
 } from '../../lib/analytics'
-import { api, message } from '../../lib/api'
+import { api, ApiError, message } from '../../lib/api'
 import { BulkSheets, type PrintableCard } from './BulkSheets'
-import { cardTime, defaultRange, printEntry, printWindow, type CardRange } from './card-printing'
+import { cardTime, defaultRange, printEntry, printWindow } from './card-printing'
 import { PrintFilters } from './PrintFilters'
 import { PrintConfirmation } from './PrintConfirmation'
 
@@ -24,7 +25,15 @@ const limit = 300
 const statuses = ['New Member', 'Active Member', 'On Leave', 'Student']
 type Batch = { cards: PrintableCard[]; brandingRevision: string | null }
 type Preview = { cards: PrintableCard[]; stamp: string }
-type Props = { onClose: () => void; query: string; unit?: string; groups?: UnitFilters; filter: string }
+type Entry = ReturnType<typeof printEntry>
+type Props = {
+  initialIds?: string[]
+  onClose: () => void
+  query: string
+  unit?: string
+  groups?: UnitFilters
+  filter: string
+}
 
 async function preload(src: string) {
   const image = new Image()
@@ -34,14 +43,23 @@ async function preload(src: string) {
   })
 }
 
-export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
+export function BulkCards({ initialIds, onClose, query, unit, groups, filter }: Props) {
   const { data, church, station } = useChurch()
   const [search, setSearch] = useState(query)
   const [assignments, setAssignments] = useState<UnitFilters>(groups ?? { department: unit })
   const [status, setStatus] = useState(statuses.includes(filter) ? filter : '')
   const [range, setRange] = useState(() => defaultRange())
-  const [review, setReview] = useState<{ previous: boolean; cards: ReturnType<typeof printEntry>[] }>()
-  const [selection, setSelection] = useState(new Set<string>())
+  const [review, setReview] = useState<{ previous: boolean; cards: Entry[] }>()
+  const [selection, setSelection] = useState(() => {
+    const ids = new Set(initialIds)
+    return new Map(
+      data.members
+        .filter((m) => ids.has(m.id) && isRegistered(m))
+        .slice(0, limit)
+        .map((m) => [m.id, printEntry(m, data)]),
+    )
+  })
+  const [showSelected, setShowSelected] = useState(selection.size > 0)
   const [preview, setPreview] = useState<Preview>()
   const [progress, setProgress] = useState<number>()
   const [error, setError] = useState('')
@@ -75,11 +93,19 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
       memberMatches(m, search),
   )
   const selected = people.filter((m) => selection.has(m.id))
-  const reprints = selected.filter((m) => data.cardPrints?.[m.id]).length
+  // Remember each card's state when checked. Filters control visibility only.
+  const stale = new Set(selection.keys())
+  const entries = selected.map((m) => {
+    const entry = selection.get(m.id)!
+    if (entry.qrHash === m.qrHash && entry.printedAt === (data.cardPrints?.[m.id] ?? null))
+      stale.delete(m.id)
+    return entry
+  })
+  const reprints = entries.filter((entry) => entry.printedAt).length
   const pending = matches.filter((m) => !selection.has(m.id))
   const room = limit - selection.size
   const hidden = selection.size - (matches.length - pending.length)
-  const removed = selected.length !== selection.size || !selected.every(windowFilter.matches)
+  const changed = stale.size > 0
   const working = progress !== undefined
   const stamp = JSON.stringify([
     church,
@@ -93,63 +119,65 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
       data.cardPrints?.[m.id],
     ]),
   ])
-  const ready = preview?.stamp === stamp && !removed
+  const ready = preview?.stamp === stamp && !changed
   const firstIndex =
     ready && selected.length === limit ? matches.findIndex((m) => m.id === selected[0]?.id) : -1
   const next =
     firstIndex >= 0 && selected.every((member, i) => matches[firstIndex + i]?.id === member.id)
       ? matches.slice(firstIndex + limit, firstIndex + limit * 2)
       : []
-  function select(ids: string[], checked = true) {
+  function select(members: Member[], replace = false) {
     setError('')
-    const next = new Set(selection)
-    for (const id of ids) checked ? next.add(id) : next.delete(id)
+    const next = new Map(replace ? undefined : selection)
+    for (const m of members) next.set(m.id, printEntry(m, data))
     setSelection(next)
+  }
+  function deselect(ids: Iterable<string>) {
+    setError('')
+    const next = new Map(selection)
+    for (const id of ids) next.delete(id)
+    setSelection(next)
+    if (!next.size) setShowSelected(false)
   }
   function reset() {
     setSearch('')
     setAssignments({})
     setStatus('')
-    if (range.status !== 'pending' || range.from || range.until || range.dateBy !== 'added')
-      changeRange(defaultRange())
-  }
-  function changeRange(next: CardRange) {
-    setRange(next)
-    setSelection(new Set())
-    setError('')
+    setRange(defaultRange())
   }
   function reviewCards(previous = false) {
-    setReview({ previous, cards: selected.map((m) => printEntry(m, data)) })
+    setReview({ previous, cards: entries })
   }
   const confirmation = review && (
     <PrintConfirmation
       {...review}
       onCancel={() => setReview(undefined)}
       onConfirmed={() => {
-        setSelection(new Set())
+        setSelection(new Map())
+        setShowSelected(false)
         setReview(undefined)
         setPreview(undefined)
       }}
     />
   )
   async function prepare() {
-    if (!selected.length || removed || working || !station.online) return
+    if (!selected.length || changed || working || !station.online) return
     const task = ++job.current
     setProgress(0)
     setError('')
     try {
       const cards: PrintableCard[] = []
       for (let offset = 0; offset < selected.length; offset += 20) {
-        const ids = selected.slice(offset, offset + 20).map((m) => m.id)
-        const batch = await api<Batch>('cards/batch', { ids, unprintedOnly: range.status === 'pending' })
+        const chunk = entries.slice(offset, offset + 20)
+        const batch = await api<Batch>('cards/batch', { cards: chunk })
         if (job.current !== task) return
         if (batch.brandingRevision !== (data.branding?.revision ?? null))
           throw Error('Church branding changed. Reload the directory and prepare the cards again.')
         if (
-          batch.cards.length !== ids.length ||
+          batch.cards.length !== chunk.length ||
           batch.cards.some(
             (card, i) =>
-              card.id !== ids[i] || !card.token || card.publicId !== selected[offset + i]?.publicId,
+              card.id !== chunk[i].id || !card.token || card.publicId !== selected[offset + i]?.publicId,
           )
         )
           throw Error(
@@ -166,6 +194,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
       }
       setPreview({ cards, stamp })
     } catch (e) {
+      if (job.current === task && e instanceof ApiError && e.status === 409) await station.reload()
       if (job.current === task) setError(message(e))
     } finally {
       if (job.current === task) setProgress(undefined)
@@ -197,11 +226,12 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        setSelection(new Set(next.map((m) => m.id)))
+                        select(next, true)
+                        setShowSelected(false)
                         setPreview(undefined)
                       }}
                     >
-                      Select next {next.length}
+                      Replace selection with next {next.length}
                     </Button>
                   )}
                   <Button
@@ -237,81 +267,91 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
         ) : (
           <>
             <fieldset className="bulk-options" disabled={working || !!review}>
-              <PrintFilters
-                range={range}
-                onChange={changeRange}
-                total={people.length}
-                printed={printed}
-              />
-              {windowFilter.invalid ? (
-                <p role="alert">The end must be at or after the start.</p>
-              ) : range.dateBy === 'added' &&
-                (range.from || range.until) &&
-                people.some((m) => !data.memberAddedAt?.[m.id]) ? (
-                <p>
-                  Older records without an added time are hidden. Use Registration date to find them.
-                </p>
-              ) : (
-                <p>
-                  {range.status === 'pending'
-                    ? range.dateBy === 'added'
-                      ? 'Select dates to add times. For earlier print runs, select the cards and choose Mark already printed.'
-                      : 'Registration dates come from membership forms. For entry times, choose Added to Gather.'
-                    : 'Choose up to 300 cards. Reprinting keeps the existing QR code.'}
-                </p>
-              )}
-              <div className="bulk-filters">
-                <SearchBox
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Find members by name or ID"
+              <div hidden={showSelected} className="bulk-search">
+                <PrintFilters
+                  range={range}
+                  onChange={setRange}
+                  total={people.length}
+                  printed={printed}
                 />
-                <AssignmentFilters
-                  cards
-                  members={people}
-                  settings={data.orgSettings}
-                  filters={assignments}
-                  onChange={setAssignments}
-                />
-                <select
-                  aria-label="Card membership status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                >
-                  <option value="">All current members</option>
-                  {statuses.map((v) => (
-                    <option key={v}>{v}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="bulk-choice">
-                <strong>
-                  {matches.length} {matches.length === 1 ? 'match' : 'matches'}
-                </strong>
-                <Button
-                  variant="link"
-                  disabled={!pending.length || room <= 0}
-                  onClick={() => select(pending.slice(0, room).map((m) => m.id))}
-                >
-                  {pending.length > room && room > 0 ? 'Select first ' + room : 'Select matches'}
-                </Button>
-                {(search ||
-                  Object.values(assignments).some(Boolean) ||
-                  status ||
-                  range.status !== 'pending' ||
-                  range.dateBy !== 'added' ||
-                  range.from ||
-                  range.until) && (
-                  <Button variant="link" onClick={reset}>
-                    Reset filters
-                  </Button>
+                {windowFilter.invalid ? (
+                  <p role="alert">The end must be at or after the start.</p>
+                ) : range.dateBy === 'added' &&
+                  (range.from || range.until) &&
+                  people.some((m) => !data.memberAddedAt?.[m.id]) ? (
+                  <p>
+                    Older records without an added time are hidden. Use Registration date to find them.
+                  </p>
+                ) : (
+                  <p>
+                    {range.status === 'pending'
+                      ? range.dateBy === 'added'
+                        ? 'Select dates to add times. For earlier print runs, select the cards and choose Mark already printed.'
+                        : 'Registration dates come from membership forms. For entry times, choose Added to Gather.'
+                      : 'Choose up to 300 cards. Reprinting keeps the existing QR code.'}
+                  </p>
                 )}
+                <div className="bulk-filters">
+                  <SearchBox
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Find members by name or ID"
+                  />
+                  <AssignmentFilters
+                    cards
+                    members={people}
+                    settings={data.orgSettings}
+                    filters={assignments}
+                    onChange={setAssignments}
+                  />
+                  <select
+                    aria-label="Card membership status"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                  >
+                    <option value="">All current members</option>
+                    {statuses.map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="bulk-choice">
+                  <strong>
+                    {matches.length} {matches.length === 1 ? 'match' : 'matches'}
+                  </strong>
+                  <Button
+                    variant="link"
+                    disabled={!pending.length || room <= 0}
+                    onClick={() => select(pending.slice(0, room))}
+                  >
+                    {pending.length > room && room > 0 ? 'Select first ' + room : 'Select matches'}
+                  </Button>
+                  {(search ||
+                    Object.values(assignments).some(Boolean) ||
+                    status ||
+                    range.status !== 'pending' ||
+                    range.dateBy !== 'added' ||
+                    range.from ||
+                    range.until) && (
+                    <Button variant="link" onClick={reset}>
+                      Reset filters
+                    </Button>
+                  )}
+                </div>
               </div>
+              {showSelected && (
+                <div className="bulk-choice">
+                  <strong>Selected cards</strong>
+                  <Button variant="link" onClick={() => setShowSelected(false)}>
+                    Back to filters
+                  </Button>
+                </div>
+              )}
               <div className="bulk-list">
                 <Paginated
-                  key={JSON.stringify([search, assignments, status, range])}
+                  key={showSelected ? 'selected' : JSON.stringify([search, assignments, status, range])}
                   limit={8}
-                  items={matches}
+                  items={showSelected ? selected : matches}
                   empty="No current members match these filters."
                   render={(page) =>
                     page.map((member) => (
@@ -320,7 +360,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                           type="checkbox"
                           checked={selection.has(member.id)}
                           disabled={!selection.has(member.id) && !room}
-                          onChange={(e) => select([member.id], e.target.checked)}
+                          onChange={(e) => (e.target.checked ? select([member]) : deselect([member.id]))}
                         />
                         <span>
                           {nameWithMiddle(member)} <small>{membershipId(member)}</small>
@@ -331,6 +371,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                             {data.cardPrints?.[member.id] && (
                               <b>Printed · {cardTime(data.cardPrints[member.id])}</b>
                             )}
+                            {stale.has(member.id) && <b>Card or print status changed</b>}
                           </small>
                         </span>
                         <small>{unitSummary(member, data.orgSettings) || member.status}</small>
@@ -340,14 +381,20 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                 />
               </div>
             </fieldset>
-            {removed && (
-              <p role="alert">
-                A selected member or print status changed. Clear the selection and try again.
-              </p>
-            )}
-            {error && <p role="alert">{error}</p>}
-            {confirmation || (
+            {changed && !review && !working && (
               <div className="bulk-choice">
+                <span role="alert">
+                  A selected member, card or print status changed. Remove affected cards and review them
+                  before selecting again.
+                </span>
+                <Button variant="link" onClick={() => deselect(stale)}>
+                  Remove changed ({stale.size})
+                </Button>
+              </div>
+            )}
+            {error && !changed && <p role="alert">{error}</p>}
+            {confirmation || (
+              <div className="bulk-choice bulk-actions">
                 {working ? (
                   <>
                     <progress max={selection.size} value={progress} aria-label="Cards prepared" />
@@ -366,18 +413,24 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                   </>
                 ) : (
                   <>
-                    <strong>
-                      {selection.size} selected{hidden > 0 ? ' · ' + hidden + ' outside filter' : ''}
+                    <strong role="status">
+                      {selection.size} selected
+                      {!showSelected && hidden > 0 ? ' · ' + hidden + ' outside filter' : ''}
                       {reprints > 0 ? ' · ' + reprints + ' already printed' : ''}
                     </strong>
+                    {!!selection.size && !showSelected && (
+                      <Button variant="link" onClick={() => setShowSelected(true)}>
+                        Show selected
+                      </Button>
+                    )}
                     <Button
                       variant="link"
                       disabled={!selection.size}
-                      onClick={() => select([...selection], false)}
+                      onClick={() => deselect(selection.keys())}
                     >
                       Clear selection
                     </Button>
-                    {!!selection.size && !removed && !reprints && (
+                    {!!selection.size && !changed && !reprints && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -387,7 +440,7 @@ export function BulkCards({ onClose, query, unit, groups, filter }: Props) {
                         Mark already printed
                       </Button>
                     )}
-                    <Button disabled={!selection.size || removed || !station.online} onClick={prepare}>
+                    <Button disabled={!selection.size || changed || !station.online} onClick={prepare}>
                       Prepare cards
                     </Button>
                   </>

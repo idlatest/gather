@@ -1,15 +1,19 @@
 import { needsAcknowledgement } from './care'
 import type { Bootstrap, Service } from './types'
-import { dayOffset, eligible, summarize } from './analytics'
+import { dayOffset, expectedAttendance, summarize } from './analytics'
 import { retention } from './retention'
 
-export type ReportPeriod = { kind: 'weekly' | 'monthly'; start: string; end: string }
-export type SavedReport = { id: string; generatedAt: string; version: number; report: LeadershipReport }
+type Dates = { start: string; end: string }
+export type SavedPeriod = Dates & { kind: 'weekly' | 'monthly' }
+export type ReportPeriod = SavedPeriod | (Dates & { kind: 'custom' })
+export type GeneratedReport = { generatedAt: string; report: LeadershipReport }
+export type SavedReport = GeneratedReport & { id: string; version: number }
+export type ReportDocument = SavedReport | GeneratedReport
 export type LeadershipReport = ReturnType<typeof buildLeadershipReport>
 
 // The input is a Lagos calendar date. Arithmetic on midnight UTC keeps these
 // date-only boundaries identical in the browser, SQLite worker and hosted API.
-export function completedPeriods(today: string): ReportPeriod[] {
+export function completedPeriods(today: string): SavedPeriod[] {
   const monday = dayOffset(today, -((new Date(today).getUTCDay() + 6) % 7))
   const lastMonth = dayOffset(today.slice(0, 7) + '-01', -1)
   return [
@@ -18,16 +22,53 @@ export function completedPeriods(today: string): ReportPeriod[] {
   ]
 }
 
+const daysBetween = (start: string, end: string) => (Date.parse(end) - Date.parse(start)) / 86400000
+
+export function leadershipDateError({ start, end }: Dates, today: string) {
+  if (!start || !end) return 'Enter both dates.'
+  if (start > end) return 'Choose an end date on or after the start date.'
+  if (end > today) return 'Choose a date no later than today in Lagos.'
+  if (daysBetween('0001-01-01', start) <= daysBetween(start, end))
+    return 'Choose a range with a valid preceding period.'
+  return ''
+}
+
+function previousPeriod({ start, end, kind }: ReportPeriod): ReportPeriod {
+  if (kind !== 'custom') return completedPeriods(start).find((p) => p.kind === kind)!
+  const days = daysBetween(start, end) + 1
+  return { kind, start: dayOffset(start, -days), end: dayOffset(start, -1) }
+}
+
+// Counts can include today. Participation and return windows need completed days.
+export const historyThrough = (end: string, today: string) =>
+  end === today ? dayOffset(today, -1) : end
+
 const serviceTypes: Service['type'][] = ['Sunday', 'Midweek', 'Unit', 'Special']
+
+export function leadershipRoster(data: Bootstrap, from: string, to: string) {
+  const roster = data.members.filter((m) => m.registrationDate <= to && expectedAttendance(m, to))
+  const newMembers = data.members.filter(
+    (m) => m.registrationType === 'New Member' && m.registrationDate >= from && m.registrationDate <= to,
+  )
+  const newVisitors = data.members.filter((m) => {
+    const priorDate = data.priorVisitorRegistrations?.[m.id]
+    const date =
+      m.registrationType === 'First-Time Visitor' && (!priorDate || m.registrationDate < priorDate)
+        ? m.registrationDate
+        : priorDate
+    return date && date >= from && date <= to
+  })
+  return { roster, newMembers, newVisitors }
+}
 
 // This is the only value serialized to the report archive. Project individual
 // histories onto explicit counts, never profile, unit, task or event text.
 export function buildLeadershipReport(data: Bootstrap, period: ReportPeriod, today: string) {
   const { start, end, kind } = period
-  const previous = completedPeriods(start).find((p) => p.kind === kind)!
-  const members = data.members.filter((m) => m.registrationDate <= end)
-  const snapshot = { ...data, members }
-  const stats = summarize(snapshot, dayOffset(end, 1))
+  const previous = previousPeriod(period)
+  const through = historyThrough(end, today)
+  const snapshot = { ...data, members: data.members.filter((m) => m.registrationDate <= through) }
+  const stats = summarize(snapshot, dayOffset(through, 1))
   function attendance(from: string, to: string) {
     const people = new Set<string>()
     const byType = serviceTypes.map((type) => ({ type, scheduled: 0, recorded: 0, checkIns: 0 }))
@@ -47,7 +88,7 @@ export function buildLeadershipReport(data: Bootstrap, period: ReportPeriod, tod
       row.checkIns += ids.size
       for (const id of ids) people.add(id)
     }
-    const roster = members.filter((m) => m.registrationDate <= to && eligible(m))
+    const { roster, newMembers, newVisitors } = leadershipRoster(data, from, to)
     return {
       scheduled,
       recorded,
@@ -55,24 +96,14 @@ export function buildLeadershipReport(data: Bootstrap, period: ReportPeriod, tod
       distinct: people.size,
       eligible: roster.length,
       reached: roster.filter((m) => people.has(m.id)).length,
-      newMembers: members.filter(
-        (m) =>
-          m.registrationType === 'New Member' && m.registrationDate >= from && m.registrationDate <= to,
-      ).length,
-      newVisitors: data.members.filter((m) => {
-        const priorDate = data.priorVisitorRegistrations?.[m.id]
-        const date =
-          m.registrationType === 'First-Time Visitor' && (!priorDate || m.registrationDate < priorDate)
-            ? m.registrationDate
-            : priorDate
-        return date && date >= from && date <= to
-      }).length,
+      newMembers: newMembers.length,
+      newVisitors: newVisitors.length,
       byType: byType.filter((row) => row.scheduled > 0),
     }
   }
   const current = attendance(start, end)
   const prior = attendance(previous.start, previous.end)
-  const returnRates = retention(data, end)
+  const returnRates = retention(data, through)
   const { scored, absent, declining, improving, consistent } = stats.engagementTotals
   const sundays = stats.sundays.slice(0, 18)
   const care = {

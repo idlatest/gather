@@ -87,6 +87,28 @@ function eligible(member: Member) {
   return member.status !== 'Visitor' && !departed(member)
 }
 
+// Read only the non-secret account fields needed for active session review.
+// As at login, an inactive member link invalidates an otherwise current session.
+export async function sessionAccounts(sql: Query, ids: string[]) {
+  type SessionOwner = Pick<User, 'id' | 'name' | 'role'> & { revision: string }
+  const result = new Map<string, SessionOwner>()
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const batch = ids.slice(offset, offset + 200)
+    const accounts = await sql.all<SessionOwner & { profile: string | null }>(
+      'SELECT a.id,a.name,a.role,a.revision,m.data AS profile FROM accounts a ' +
+        'LEFT JOIN members m ON a.member_id=m.id AND m.retired=0 WHERE a.disabled=0 AND a.id IN (' +
+        batch.map(() => '?').join(',') +
+        ')',
+      batch,
+    )
+    for (const { profile, ...entry } of accounts) {
+      if (entry.role === 'member' && (!profile || !eligible(JSON.parse(profile)))) continue
+      result.set(entry.id, entry)
+    }
+  }
+  return result
+}
+
 async function storedAccount(sql: Query, identifier: string) {
   const [row] = await sql.all<StoredRow>('SELECT * FROM accounts WHERE LOWER(id)=?', [
     identifier.trim().toLowerCase(),
@@ -219,6 +241,21 @@ export async function createAccount(sql: Query, actor: User, body: unknown): Pro
   await insert(sql, account, await passwordHash(password))
   await audit(sql, actor, 'Account created', account.id + ' · ' + account.role)
   return account
+}
+
+// Called only after single-use phone verification within the same writer
+// transaction as the final linked-profile and account eligibility checks.
+export async function activateMember(sql: Query, member: Member, passphrase: string) {
+  const { password, ...fields } = creation.parse({
+    id: member.publicId,
+    name: (member.firstName + ' ' + member.surname).slice(0, 120),
+    role: 'member',
+    memberId: member.id,
+    password: passphrase,
+  })
+  const account = { ...fields, disabled: false, mustChangePassword: false }
+  await insert(sql, account, await passwordHash(password))
+  await audit(sql, account, 'Member account activated', member.id)
 }
 
 export async function updateAccount(

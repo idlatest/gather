@@ -1,0 +1,97 @@
+.view-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-align: left;
+  border-radius: 5px;
+  min-height: 28px;
+  font-weight: 600;
+}
+.view-people:enabled {
+  color: var(--green);
+}
+.view-people:enabled:hover,
+.view-people:enabled:focus-visible {
+  background: #eaf6f1;
+  box-shadow: 0 0 0 4px #eaf6f1;
+}
+.report-metrics .view-people {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  font-weight: 400;
+  padding-right: 18px;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.report-metrics .view-people > svg {
+  position: absolute;
+  top: 2px;
+  right: 0;
+}
+.return-rate,
+.return-months li,
+.leadership-paper .paper-metrics > div {
+  position: relative;
+}
+:is(.retention-panel, .leadership-paper) .view-people:enabled::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  border-radius: 5px;
+}
+:is(.retention-panel, .leadership-paper) .view-people:enabled:hover::after {
+  background: #11695309;
+}
+.report-people {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.report-people li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.report-people li > small {
+  max-width: 38%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media print {
+  .leadership-paper .view-people {
+    color: inherit;
+    min-height: 0;
+  }
+  .view-people > svg,
+  .dialog-panel:has(.report-people),
+  body:has(.report-people) .dialog-backdrop {
+    display: none !important;
+  }
+}
+.report-people li > input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+.report-people li > small {
+  margin-left: auto;
+}
+.report-actions {
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 12px;
+}
+.report-actions .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

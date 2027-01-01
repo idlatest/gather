@@ -134,6 +134,11 @@ test('print confirmation is atomic, protects against stale selections and follow
   const path = 'cards/confirm'
   const one = { cards: [card(ada)] }
   await session()(path, one, 401)
+  await owner('cards/batch', one)
+  await owner('cards/batch', { cards: [] }, 400)
+  await owner('cards/batch', { cards: [card(ada), card(ada)] }, 400)
+  await owner('cards/batch', { cards: Array(21).fill(card(ada)) }, 400)
+  await owner('cards/batch', { ...one, ids: [ada] }, 400)
   await owner(path, { cards: [] }, 400)
   await owner(path, { cards: [card(ada), card(ada)] }, 400)
   await owner(path, { cards: Array(301).fill(card(ada)) }, 400)
@@ -142,6 +147,7 @@ test('print confirmation is atomic, protects against stale selections and follow
   const { printedAt } = (await owner(path, { ...one, previous: true })).json()
   assert.equal(new Date(printedAt).toISOString(), printedAt)
   await owner('cards/batch', batch, 409)
+  await owner('cards/batch', { cards: [card(tunde), card(ada)] }, 409)
   await owner('cards/batch', { ids: [ada] })
   await owner(path, { cards: [card(tunde), card(ada)] }, 409)
   await owner(path, { cards: [card(ada, printedAt)], previous: true }, 409)
@@ -149,8 +155,14 @@ test('print confirmation is atomic, protects against stale selections and follow
   assert.deepEqual(first.cardPrints, { [ada]: printedAt })
   assert(first.audit.some((a) => a.action === 'Prior card printing recorded' && a.detail === ada))
   const reprint = { cards: [card(ada, printedAt), card(tunde)] }
+  const prepared = (await owner('cards/batch', reprint)).json<{ cards: { id: string }[] }>()
+  assert.deepEqual(
+    prepared.cards.map((entry) => entry.id),
+    [ada, tunde],
+  )
   const next = (await owner(path, reprint)).json().printedAt
   assert(next > printedAt)
+  await owner('cards/batch', { cards: [card(ada, printedAt), card(tunde, next)] }, 409)
   await owner(path, reprint, 409)
   const printed = await snapshot()
   assert.deepEqual(printed.cardPrints, { [ada]: next, [tunde]: next })
@@ -164,6 +176,7 @@ test('print confirmation is atomic, protects against stale selections and follow
   const replaced = await snapshot()
   assert.deepEqual(replaced.cardPrints, { [tunde]: next })
   await owner('cards/batch', { ids: [ada], unprintedOnly: true })
+  await owner('cards/batch', one, 409)
   await owner(path, one, 409)
   assert.deepEqual((await snapshot()).cardPrints, { [tunde]: next })
 })
@@ -228,4 +241,72 @@ test('a complete 300-card run can be recorded for legacy profiles without invent
     assert.deepEqual(snapshot.memberAddedAt, {})
     assert.deepEqual(snapshot.cardPrints, Object.fromEntries(profiles.map(({ id }) => [id, printedAt])))
   }, true)
+})
+
+test('card collection, reprinting and loss check the exact credential and preserve the trail', async (t) => {
+  const { owner, ada } = await fixture(t)
+  const state = async () => (await owner('bootstrap')).json<Bootstrap>()
+  const get = async () => (await state()).members.find((m) => m.id === ada)!
+  const qrHash = (await get()).qrHash
+  assert.ok(qrHash)
+  const entry = { id: ada, qrHash, printedAt: null }
+  const path = 'cards/distribution'
+  const ready = { ...entry, previous: null, status: 'Ready for collection' }
+  await owner(path, ready, 400)
+  const printedAt = (await owner('cards/confirm', { cards: [entry] })).json().printedAt
+  const printed = { ...ready, printedAt }
+  const first = (await owner(path, printed)).json()
+  const collected = { ...printed, status: 'Collected', previous: first.at }
+  await owner(path, collected)
+  await owner(path, collected, 409)
+  assert.equal((await state()).cardDistribution?.[ada].status, 'Collected')
+  const again = (
+    await owner('cards/confirm', { cards: [{ ...entry, printedAt }], reason: 'Damaged paper' })
+  ).json().printedAt
+  assert.equal((await state()).cardDistribution?.[ada], undefined)
+  const lost = { ...printed, status: 'Lost', printedAt: again }
+  await owner(path, lost, 400)
+  await owner(path, { ...lost, reason: 'Missing card' })
+  await owner(path, { ...lost, reason: 'Missing card' }, 409)
+  assert.notEqual((await get()).qrHash, qrHash)
+  assert.equal((await state()).cardPrints?.[ada], undefined)
+  const trail = (await owner('cards/' + ada + '/distribution')).json<
+    { status: string; reason?: string }[]
+  >()
+  assert.equal(trail.find((e) => e.status === 'Lost')?.reason, 'Missing card')
+  assert.equal(trail.find((e) => e.status === 'Reprint reason')?.reason, 'Damaged paper')
+  assert.ok(trail.some((e) => e.status === 'Collected'))
+  assert.ok(trail.some((e) => e.status === 'Replaced'))
+  assert.ok(!JSON.stringify(trail).includes(qrHash))
+})
+
+test('expectations respect profile versions and bulk assignments roll back on a conflict', async (t) => {
+  const { owner, ada, tunde, guest } = await fixture(t)
+  const state = async () => (await owner('bootstrap')).json<Bootstrap>()
+  const path = 'members/' + ada + '/expectation'
+  const input = { mode: 'flexible', until: '2099-01-01' }
+  await owner(path, input)
+  await owner(path, input, 409)
+  const m = (await state()).members.find((m) => m.id === ada)!
+  assert.equal(m.attendanceExpectation?.until, '2099-01-01')
+  await owner(path, { mode: 'default', profileVersion: m.profileVersion })
+  await owner('members/' + guest + '/expectation', input, 409)
+  await owner('accounts', {
+    id: 'carer',
+    role: 'care',
+    name: 'Follow-up officer',
+    password: randomUUID(),
+  })
+  const fields = { officer: 'carer', due: '2099-01-01', reason: 'Check in' }
+  await owner('tasks/batch', { ...fields, memberIds: [ada, ada] }, 400)
+  await owner('tasks/batch', { ...fields, memberIds: [ada] })
+  await owner('tasks/batch', { ...fields, memberIds: [tunde, ada] }, 409)
+  const roster = await state()
+  assert.deepEqual(
+    roster.tasks.map((t) => t.memberId),
+    [ada],
+  )
+  assert.equal(roster.members.find((m) => m.id === ada)?.attendanceExpectation, undefined)
+  await owner('reports/exports', { report: 'Selected report people', count: 2, format: 'CSV' })
+  assert.ok((await state()).audit.some((row) => row.action === 'Export requested'))
 })

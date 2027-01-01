@@ -175,6 +175,7 @@ test('a supervised kiosk scans one service privately, retains offline arrivals a
   assert.ok(!screen.queryByText('Late Worship'))
   assert.equal(scanner().type, 'password')
   assert.equal(fireEvent.keyDown(scanner(), { key: 'k', ctrlKey: true, cancelable: true }), false)
+  assert.equal(fireEvent.keyDown(scanner(), { key: 'K', metaKey: true, cancelable: true }), false)
   network(false)
   await screen.findByText('Offline · 0 pending')
   await click('Start camera')

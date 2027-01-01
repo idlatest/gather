@@ -56,10 +56,10 @@
 .print-range small {
   align-self: center;
 }
-.bulk-options > p {
+.bulk-search > p {
   margin: 0 0 14px;
 }
-.bulk-dialog > .bulk-choice {
+.bulk-actions {
   position: sticky;
   bottom: -26px;
   z-index: 1;

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
+import type { ContextValue } from '../src/components/common'
 import type { Bootstrap } from '../shared/types'
 
 test('retention changes windows and month grouping, keeps CSV anonymous and hides data from attendance officers', async (t) => {
   const { window } = new JSDOM('<body/>', { url: 'http://localhost/' })
   Object.assign(globalThis, { window, document: window.document, HTMLElement: window.HTMLElement })
   const { createElement: h } = await import('react')
-  const { render, screen, cleanup, fireEvent } = await import('@testing-library/react')
+  const { render, screen, cleanup, fireEvent, waitFor } = await import('@testing-library/react')
+  const { WorkspaceContext } = await import('../src/components/common')
   const { RetentionPanel } = await import('../src/features/insights/RetentionPanel')
   t.after(() => {
     cleanup()
@@ -47,7 +49,10 @@ test('retention changes windows and month grouping, keeps CSV anonymous and hide
     })
   }
   const through = '2026-05-01'
-  const view = render(h(RetentionPanel, { data, through }))
+  const value = { station: { data }, notify: t.mock.fn() } as unknown as ContextValue
+  const panel = (input: Bootstrap) =>
+    h(WorkspaceContext.Provider, { value }, h(RetentionPanel, { data: input, through }))
+  const view = render(panel(data))
   screen.getByText(/Assigned unit only/)
   screen.getByText('Feb 2026')
   screen.getByText('No complete data')
@@ -67,7 +72,13 @@ test('retention changes windows and month grouping, keeps CSV anonymous and hide
   t.mock.method(window.HTMLAnchorElement.prototype, 'click', function (this: HTMLAnchorElement) {
     filename = this.download
   })
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, '/api/reports/exports')
+    assert.deepEqual(JSON.parse(init.body as string), { report: 'Retention', format: 'CSV', count: 6 })
+    return Response.json({ ok: true })
+  })
   fireEvent.click(screen.getByRole('button', { name: 'Export retention CSV' }))
+  await waitFor(() => assert(filename))
   assert.equal(filename, 'retention-60-days-2026-05-01.csv')
   assert(exported)
   const file = await exported.text()
@@ -75,8 +86,6 @@ test('retention changes windows and month grouping, keeps CSV anonymous and hide
   assert.match(file, /"New members","2026-02","1","1","100%"/)
   assert.match(file, /Assigned unit only/)
   assert.doesNotMatch(file, /Private|CH-001000|555123456/)
-  view.rerender(
-    h(RetentionPanel, { data: { ...data, user: { ...data.user, role: 'attendance' } }, through }),
-  )
+  view.rerender(panel({ ...data, user: { ...data.user, role: 'attendance' } }))
   assert.equal(view.container.textContent, '')
 })

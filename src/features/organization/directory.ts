@@ -1,6 +1,14 @@
 import type { Member, OrgKind, OrgUnit } from '../../../shared/types'
 import { unitNames } from '../../../shared/organization'
-import { csv, dayOffset, download, eligible, fullName, pct, type Summary } from '../../lib/analytics'
+import {
+  csv,
+  dayOffset,
+  download,
+  expectedAttendance,
+  fullName,
+  pct,
+  type Summary,
+} from '../../lib/analytics'
 
 export const labels: Record<OrgKind, string> = {
   committee: 'Committee',
@@ -48,7 +56,7 @@ export function directory(units: OrgUnit[], stats: Summary, end: string, days: n
   const groups = units
     .map((unit) => {
       const people = names.get(unit.kind + ':' + unit.name)!.sort(byName)
-      const current = people.filter((m) => eligible(m) && m.registrationDate <= end)
+      const current = people.filter((m) => expectedAttendance(m, end) && m.registrationDate <= end)
       let reached = 0,
         returning = 0,
         checkIns = 0

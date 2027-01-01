@@ -14,6 +14,8 @@ type Props = {
 // records a completed job, against the exact credentials that were selected.
 export function PrintConfirmation({ cards, previous, onCancel, onConfirmed }: Props) {
   const { station, notify } = useChurch()
+  const reprints = cards.filter((card) => card.printedAt).length
+  const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const count = cards.length === 1 ? '1 card' : cards.length + ' cards'
@@ -27,7 +29,11 @@ export function PrintConfirmation({ cards, previous, onCancel, onConfirmed }: Pr
     setBusy(true)
     setError('')
     try {
-      const { printedAt } = await api<{ printedAt: string }>('cards/confirm', { cards, previous })
+      const { printedAt } = await api<{ printedAt: string }>('cards/confirm', {
+        cards,
+        previous,
+        reason: reason.trim() || undefined,
+      })
       await station.reload()
       onConfirmed()
       notify(count + ' marked as printed · ' + cardTime(printedAt))
@@ -59,9 +65,24 @@ export function PrintConfirmation({ cards, previous, onCancel, onConfirmed }: Pr
             ? 'Check the printed card before confirming. If you cancelled, leave it unconfirmed.'
             : 'Check every sheet before confirming. If printing failed, leave the batch unconfirmed and mark only the successful cards.'}
       </p>
+      {reprints > 0 && (
+        <label>
+          Reason for reprinting ({reprints})
+          <input
+            maxLength={300}
+            placeholder="Replacement, damaged print or other reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
-        <Button size="sm" disabled={busy || !station.online} onClick={confirm}>
+        <Button
+          size="sm"
+          disabled={busy || !station.online || (reprints > 0 && !reason.trim())}
+          onClick={confirm}
+        >
           {busy ? 'Saving…' : 'Confirm printed'}
         </Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>

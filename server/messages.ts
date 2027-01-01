@@ -1,3 +1,6 @@
+import { accessPolicy, permitted } from './access-policy'
+import { getAccount } from './accounts'
+import type { PendingMessage } from '../shared/messages'
 import { hasUnit } from '../shared/organization'
 import { createHmac, randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -21,12 +24,33 @@ import { id, text } from './members'
 import type { Config } from './config'
 
 export type Gateway = { url: string; token: string }
-export type MessageConfig = { secret: string; gateway?: Gateway }
+export type MessageConfig = {
+  secret: string
+  gateway?: Gateway
+  pricing?: { rates: Record<Channel, number>; limit?: number }
+}
 
 export function messageConfig(config: Config, env: NodeJS.ProcessEnv): MessageConfig {
   const url = env.GATHER_MESSAGE_URL,
     token = env.GATHER_MESSAGE_TOKEN
-  if (!url && !token) return { secret: config.secret }
+  const prices = env.GATHER_MESSAGE_RATES
+  const limit = env.GATHER_MESSAGE_LIMIT
+  const pricing = prices
+    ? {
+        pricing: {
+          rates: z
+            .strictObject({
+              SMS: z.number().nonnegative(),
+              Email: z.number().nonnegative(),
+              WhatsApp: z.number().nonnegative(),
+            })
+            .parse(JSON.parse(prices)),
+          limit: limit ? z.coerce.number().positive().parse(limit) : undefined,
+        },
+      }
+    : {}
+  if (limit && !prices) throw Error('Set GATHER_MESSAGE_RATES before setting a message spending limit.')
+  if (!url && !token) return { secret: config.secret, ...pricing }
   if (
     !config.production ||
     !url ||
@@ -42,7 +66,7 @@ export function messageConfig(config: Config, env: NodeJS.ProcessEnv): MessageCo
   const address = new URL(url)
   if (address.protocol !== 'https:' || address.username || address.password || /[?#\s]/.test(url))
     throw Error('GATHER_MESSAGE_URL requires HTTPS without credentials, query or fragment.')
-  return { secret: config.secret, gateway: { url: address.href, token } }
+  return { secret: config.secret, ...pricing, gateway: { url: address.href, token } }
 }
 
 export async function messageSchema(sql: Query) {
@@ -63,6 +87,14 @@ const draft = z.strictObject({
   kind: z.enum(messageKinds),
   text: z.string().trim().min(1).max(480),
   department: text.optional(),
+  committee: text.optional(),
+  zone: text.optional(),
+  memberIds: z
+    .array(id)
+    .min(1)
+    .max(1000)
+    .transform((ids) => [...new Set(ids)].sort())
+    .optional(),
   serviceId: id.optional(),
 })
 const approve = z.strictObject({
@@ -80,9 +112,20 @@ export const sign = (config: MessageConfig, values: unknown) =>
 
 export function inAudience(member: Member, d: MessageDraft) {
   if (d.department && !hasUnit(member, 'department', d.department)) return false
-  if (d.kind !== 'Birthday') return true
-  if (!member.dob) return false
-  const day = member.dob.slice(5)
+  if (d.memberIds && !d.memberIds.includes(member.id)) return false
+  if (d.committee && !hasUnit(member, 'committee', d.committee)) return false
+  if (d.zone && member.zone !== d.zone) return false
+  if (d.kind === 'Visitor welcome')
+    return (
+      member.status === 'Visitor' &&
+      member.registrationType === 'First-Time Visitor' &&
+      member.registrationDate <= d.date &&
+      Date.parse(d.date) - Date.parse(member.registrationDate) < 30 * 86400000
+    )
+  if (d.kind !== 'Birthday' && d.kind !== 'Anniversary') return true
+  const event = d.kind === 'Birthday' ? member.dob : member.anniversary
+  if (!event) return false
+  const day = event.slice(5)
   return (
     day === d.date.slice(5) ||
     (day === '02-29' &&
@@ -93,8 +136,9 @@ export function inAudience(member: Member, d: MessageDraft) {
 export function destination(
   member: Member,
   today: string,
+  welcome = false,
 ): Exclusion | { channel: Channel; to: string; key: string } {
-  if (member.status === 'Visitor' || member.status === 'On Leave' || departed(member))
+  if ((member.status === 'Visitor' && !welcome) || member.status === 'On Leave' || departed(member))
     return 'Inactive or visitor'
   if (!member.consent || !member.contactConsent) return 'No permission'
   if (!member.dob || !canContact(member, today)) return 'Age unverified or under 18'
@@ -159,7 +203,7 @@ async function prepare(sql: Query, user: User, config: MessageConfig, d: Message
   }
   const members = await rows<Member>(sql, 'SELECT data FROM members WHERE retired=0 ORDER BY id')
   const today = lagosDay(now)
-  const contacts = members.map((m) => ({ m, dest: destination(m, today) }))
+  const contacts = members.map((m) => ({ m, dest: destination(m, today, d.kind === 'Visitor welcome') }))
   const shared = sharedDestinations(members)
   const targets = []
   for (const { m, dest } of contacts) {
@@ -181,9 +225,22 @@ async function prepare(sql: Query, user: User, config: MessageConfig, d: Message
     })
   }
   const gateway = config.gateway?.url ?? ''
-  const ticket = sign(config, [user.id, gateway, d, body, targets, audience])
+  const estimate = config.pricing && {
+    naira:
+      Math.ceil(
+        (Object.keys(audience.channels) as Channel[]).reduce(
+          (cost, key) => cost + audience.channels[key] * config.pricing!.rates[key],
+          0,
+        ) * 100,
+      ) / 100,
+    limit: config.pricing.limit,
+  }
+  const requiresApproval = !!gateway && (await accessPolicy(sql)).restricted.includes('messageApproval')
+  const ticket = sign(config, [user.id, gateway, d, body, targets, audience, estimate, requiresApproval])
   const preview: MessagePreview = {
     ticket,
+    ...(estimate && { estimate }),
+    ...(requiresApproval && { requiresApproval: true }),
     live: !!config.gateway,
     body,
     audience,
@@ -207,7 +264,77 @@ export async function scheduleMessages(
   body: unknown,
   now = Date.now(),
 ) {
-  const input = approve.parse(body)
+  return commitMessage(sql, user, config, approve.parse(body), now)
+}
+
+type Review = Omit<PendingMessage, 'own'> & { actorId: string; ticket: string }
+const reviewKey = 'pendingCampaigns'
+async function pendingReviews(sql: Query, now: number): Promise<Review[]> {
+  const [saved] = await sql.all<{ value: string }>('SELECT value FROM settings WHERE key_name=?', [
+    reviewKey,
+  ])
+  return saved ? (JSON.parse(saved.value) as Review[]).filter((r) => scheduledAt(r.draft) > now) : []
+}
+async function saveReviews(sql: Query, reviews: Review[]) {
+  await sql.run(
+    'INSERT INTO settings (key_name,value) VALUES (?,?) ON CONFLICT(key_name) DO UPDATE SET value=excluded.value',
+    [reviewKey, JSON.stringify(reviews)],
+  )
+}
+
+// A second administrator approves the exact signed preview. No deliveries
+// exist before this decision. Stale previews require a fresh submission.
+export async function decideMessage(
+  sql: Query,
+  user: User,
+  config: MessageConfig,
+  target: string,
+  body: unknown,
+  now = Date.now(),
+) {
+  const { decision } = z.strictObject({ decision: z.enum(['approve', 'withdraw']) }).parse(body)
+  const reviews = await pendingReviews(sql, now)
+  const current = reviews.find((r) => r.id === target)
+  ensure(current, 'Review expired or already resolved.', 409)
+  const own = current.actorId === user.id
+  ensure(user.role === 'system' || (own && isAdmin(user)), 'Not authorized', 403)
+  if (decision === 'approve') {
+    ensure(!own, 'A different system administrator must approve this message.', 403)
+    const account = (await getAccount(sql, current.actorId))?.account
+    ensure(
+      account &&
+        !account.disabled &&
+        !account.mustChangePassword &&
+        isAdmin(account) &&
+        (await permitted(sql, account.role, 'POST', 'messages')),
+      'The author can no longer schedule messages.',
+      409,
+    )
+    const result = await commitMessage(
+      sql,
+      account,
+      config,
+      { draft: current.draft, live: true, confirmed: true, ticket: current.ticket },
+      now,
+      user,
+    )
+    await audit(sql, user, 'Live message approved', target + ' · ' + result.id)
+  } else await audit(sql, user, 'Message request withdrawn', target)
+  await saveReviews(
+    sql,
+    reviews.filter((r) => r.id !== target),
+  )
+  return { ok: true }
+}
+
+async function commitMessage(
+  sql: Query,
+  user: User,
+  config: MessageConfig,
+  input: z.infer<typeof approve>,
+  now: number,
+  reviewer?: User,
+) {
   const d = input.draft
   ensure(!input.live || !!config.gateway, 'Live delivery is disabled.', 403)
   const { preview, targets } = await prepare(sql, user, config, d, now)
@@ -217,6 +344,35 @@ export async function scheduleMessages(
     409,
   )
   ensure(targets.length, 'No eligible recipients.')
+  if (input.live && preview.estimate?.limit)
+    ensure(
+      preview.estimate.naira <= preview.estimate.limit,
+      'This message exceeds the configured batch spending limit.',
+    )
+  if (input.live && preview.requiresApproval && !reviewer) {
+    const { ticket, ...details } = preview
+    const pending = await pendingReviews(sql, now)
+    ensure(!pending.some((r) => r.ticket === ticket), 'Already submitted for approval.', 409)
+    ensure(pending.length < 25, 'Review existing messages before submitting more.', 409)
+    const id = randomUUID()
+    pending.push({
+      id,
+      actorId: user.id,
+      author: user.name,
+      createdAt: new Date(now).toISOString(),
+      draft: d,
+      preview: details,
+      ticket,
+    })
+    await saveReviews(sql, pending)
+    await audit(
+      sql,
+      user,
+      'Live message approval requested',
+      id + ' · ' + targets.length + ' recipients',
+    )
+    return { id, live: false, pending: true }
+  }
   const batch: SavedBatch = {
     id: randomUUID(),
     draft: d,
@@ -291,7 +447,10 @@ export async function listMessages(
       ' SELECT batch_id,state,COUNT(*) AS n FROM message_targets WHERE batch_id IN (SELECT id FROM visible) GROUP BY batch_id,state',
   )
   for (const row of counts) indexed.get(row.batch_id)!.counts[row.state] = Number(row.n)
-  return { enabled: !!config.gateway, batches }
+  const pending = (await pendingReviews(sql, Date.now()))
+    .filter((r) => user.role === 'system' || user.id === r.actorId)
+    .map(({ actorId, ticket, ...r }) => ({ ...r, own: user.id === actorId }))
+  return { enabled: !!config.gateway, batches, ...(pending.length && { pending }) }
 }
 
 export async function messageIssues(sql: Query, user: User, batchId: string) {
@@ -311,4 +470,57 @@ export async function cancelMessages(sql: Query, user: User, batchId: string) {
   ensure(cancelled, 'No waiting deliveries remain.', 409)
   await audit(sql, user, 'Scheduled message cancelled', batchId + ' · ' + cancelled)
   return { cancelled }
+}
+
+// Provider callbacks refer only to our opaque delivery ID. Never look up a
+// recipient from an untrusted phone number, and never enqueue a second send.
+export async function messageReceipt(sql: Query, body: unknown) {
+  const { id, status } = z
+    .strictObject({ id: z.uuid(), status: z.enum(['Delivered', 'Failed', 'Unsubscribed']) })
+    .parse(body)
+  const [row] = await sql.all<{ state: string; member_id: string }>(
+    'SELECT state,member_id FROM message_targets WHERE id=?',
+    [id],
+  )
+  ensure(
+    row && ['Sending', 'Accepted', 'Uncertain', 'Delivered', 'Failed'].includes(row.state),
+    'Unknown delivery.',
+    404,
+  )
+  if (status === 'Unsubscribed') {
+    // A replay must not undo new consent granted after this particular opt-out.
+    const first = await sql.run(
+      'INSERT INTO settings(key_name,value) VALUES(?,?) ON CONFLICT(key_name) DO NOTHING',
+      ['opt-out:' + id, new Date().toISOString()],
+    )
+    if (!first) return { ok: true }
+    const [m] = await rows<Member>(sql, 'SELECT data FROM members WHERE id=? AND retired=0', [
+      row.member_id,
+    ])
+    if (m?.contactConsent) {
+      await sql.run('UPDATE members SET data=? WHERE id=?', [
+        JSON.stringify({ ...m, contactConsent: false, profileVersion: (m.profileVersion ?? 0) + 1 }),
+        m.id,
+      ])
+      await audit(
+        sql,
+        { role: 'system', id: 'system:gateway', name: 'Message gateway' },
+        'Contact permission withdrawn',
+        m.id,
+      )
+    }
+  } else {
+    ensure(
+      row.state === status || !['Delivered', 'Failed'].includes(row.state),
+      'A final receipt was already recorded.',
+      409,
+    )
+    if (row.state !== status)
+      await sql.run('UPDATE message_targets SET state=?,updated_at=? WHERE id=?', [
+        status,
+        new Date().toISOString(),
+        id,
+      ])
+  }
+  return { ok: true }
 }

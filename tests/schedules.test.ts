@@ -79,6 +79,27 @@ test('date expansion includes the start day, respects leap years, and restores t
   assert(!sameSlot({ ...series, unit: 'Choir' }, { ...series, unit: 'Music' }))
 })
 
+test('optional attendance targets are validated for single services and every occurrence', async (t) => {
+  const { write, create, events, audit } = await fixture(t)
+  for (const attendanceTarget of [0, -1, 12.5, '60', null, 1_000_001]) {
+    await assert.rejects(create({ ...series, attendanceTarget }))
+    await assert.rejects(
+      write((sql) => createEvent(sql, admin, { ...base, date: date(1), attendanceTarget })),
+    )
+  }
+  assert.equal((await events()).length, 0)
+  const single = await write((sql) =>
+    createEvent(sql, admin, { ...base, date: date(1), attendanceTarget: 1 }),
+  )
+  assert.equal(single.attendanceTarget, 1)
+  const { events: list } = await create({ ...series, attendanceTarget: 1_000_000 })
+  assert(list.every((s) => s.attendanceTarget === 1_000_000))
+  const moved = await write((sql) => reschedule(sql, admin, list[0].id, move(list[0], date(7))))
+  assert.equal(moved.attendanceTarget, 1_000_000)
+  assert.equal((await events()).find((s) => s.id === moved.id)?.attendanceTarget, 1_000_000)
+  assert.equal((await audit()).filter((a) => a.detail.includes('Attendance target')).length, 2)
+})
+
 test('scheduling is atomic across duplicates, racing submissions and an interrupted audit', async (t) => {
   const { write, events, create, audit } = await fixture(t)
   await assert.rejects(
@@ -257,12 +278,15 @@ test('generated services work with offline QR capture and synchronization, and o
     ...series,
     date: lagosDay(),
     frequency: 'fortnightly',
+    attendanceTarget: 350,
   })
   const online = await api<Bootstrap>('bootstrap')
   await saveStation(online)
   const owner = stationOwner(online)
   const cached = await restoreStation()
   assert.equal(cached?.events.length, 4)
+  assert(online.events.every((e) => e.attendanceTarget === 350))
+  assert(cached.events.every((e) => !('attendanceTarget' in e)))
   await assert.rejects(recordCheckIn(owner, events[1].id, card), /today/)
   const scan = await recordCheckIn(owner, events[0].id, card)
   await api('events/' + events[0].id + '/cancel', cancel(events), 409)

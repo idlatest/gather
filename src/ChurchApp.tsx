@@ -1,5 +1,10 @@
+import type { Filters } from './features/directory/filters'
+import { PreferencesForm, WorkspacePreferences, usePreferences } from './features/workspace/preferences'
+import { WorkspaceSearch } from './features/workspace/Search'
+import { CurrentPageHelp } from './features/workspace/Help'
+import { MemberPortal, RequestInbox } from './features/portal'
 import { careNotifications } from '../shared/care'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   Network,
@@ -32,16 +37,13 @@ import {
 } from 'lucide-react'
 import type { Bootstrap, Member, Workspace as WorkspaceInfo } from '../shared/types'
 import { useStation, type Station } from './lib/use-station'
-import { memberMatches, membershipId, summarize, today } from './lib/analytics'
+import { membershipId, summarize, today } from './lib/analytics'
 import { api, message } from './lib/api'
 import {
   Avatar,
   Button,
   Dialog,
   Empty,
-  PageTitle,
-  Person,
-  SearchBox,
   WorkspaceContext,
   useChurch,
   type Page,
@@ -94,12 +96,15 @@ export function ChurchApp() {
   if (!station.data) return <Entry station={station} />
   if (station.data.user.mustChangePassword)
     return <ChangePasswordDialog required station={station} onClose={() => {}} />
+  const owner = JSON.stringify([
+    station.data.workspace?.workspaceId,
+    station.data.user.id,
+    station.data.user.role,
+  ])
   return (
-    <Workspace
-      key={stationOwner(station.data) + station.data.user.role}
-      station={station}
-      source={station.data}
-    />
+    <WorkspacePreferences key={owner} owner={owner}>
+      <Workspace station={station} source={station.data} />
+    </WorkspacePreferences>
   )
 }
 function Entry({ station }: { station: Station }) {
@@ -222,8 +227,14 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
       /* Continue without restoring kiosk mode on refresh. */
     }
   }
-  const [compact, setCompact] = useState(false),
-    [menu, setMenu] = useState(false)
+  const {
+    settings: { compact },
+    update,
+  } = usePreferences()
+  const [menu, setMenu] = useState(false)
+  const directoryFilters = useRef<Filters>(undefined)
+  const [group, setGroup] = useState({ id: '', version: 0 })
+  const [audience, setAudience] = useState<string[]>()
   const [toast, notify] = useState('')
   const church = data.workspace?.churchName || 'Gather'
   const page = allowed.find((p) => slug(p) === route.split('/')[0]) || allowed[0]
@@ -233,13 +244,17 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
   function go(p: Page, eventId = '') {
     const section =
       (p === 'Reports' &&
-        (['service', 'engagement', 'retention', 'leadership', 'intelligence'].includes(eventId) ||
+        (['service', 'engagement', 'retention', 'leadership', 'intelligence', 'compare'].includes(
+          eventId,
+        ) ||
           eventId.startsWith('service/'))) ||
       (p === 'Follow-up' &&
         ['reminders', 'overdue', 'escalated', 'completed', 'review', 'welcome'].includes(eventId))
         ? '/' + eventId
         : ''
     const dest = slug(p) + (p === 'Members' && eventId === 'visitors' ? '/visitors' : section)
+    if (p === 'Organization' || p === 'Families')
+      setGroup((current) => ({ id: eventId, version: current.version + 1 }))
     if (p === 'Attendance' && eventId) setSelectedEvent(eventId)
     setMenu(false)
     setPanel(null)
@@ -268,6 +283,11 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
       window.removeEventListener('keydown', keys)
     }
   }, [user.role, kioskEvent])
+  useEffect(() => {
+    if (page !== 'Messages') setAudience(undefined)
+    if (page !== 'Organization' && page !== 'Families')
+      setGroup((current) => (current.id ? { id: '', version: current.version } : current))
+  }, [page])
   useEffect(() => {
     if (!toast) return
     const id = setTimeout(() => notify(''), 4000)
@@ -305,6 +325,13 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
         open,
         close,
         go,
+        composeFor: admin
+          ? (ids) => {
+              if (!ids.length || ids.length > 1000) return
+              setAudience([...new Set(ids)])
+              go('Messages')
+            }
+          : undefined,
         church,
         notify,
         selectedEvent,
@@ -328,6 +355,12 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                 aria-label="Close navigation"
               />
             )}
+            <button
+              className="workspace-skip"
+              onClick={() => document.getElementById('main-content')?.focus()}
+            >
+              Skip to main content
+            </button>
             <aside className="sidebar">
               <div className="sidebar-heading">
                 <Brand />
@@ -350,6 +383,11 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                       >
                         <Icon />
                         <span>{p}</span>
+                        {p === 'Activity log' && !!data.portalPending && (
+                          <b aria-label={data.portalPending + ' member requests'}>
+                            {data.portalPending}
+                          </b>
+                        )}
                         {p === 'Follow-up' && stats.open.length > 0 && <b>{stats.open.length}</b>}
                       </button>
                     </div>
@@ -385,7 +423,7 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                 <button
                   className="desktop-toggle"
                   aria-label="Toggle sidebar"
-                  onClick={() => setCompact(!compact)}
+                  onClick={() => update({ compact: !compact })}
                 >
                   <PanelLeft size={19} />
                 </button>
@@ -407,11 +445,11 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                   {user.role !== 'member' && (
                     <button
                       className="global-search"
-                      aria-label="Search members"
+                      aria-label="Search workspace"
                       onClick={() => open({ type: 'search' })}
                     >
                       <Search size={17} />
-                      <span>Search members…</span>
+                      <span>Search workspace…</span>
                       <kbd>⌘ K</kbd>
                     </button>
                   )}
@@ -441,7 +479,31 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                   )}
                 </div>
               </header>
-              <main className="content">
+              {allowed.length > 1 && (
+                <nav className="mobile-pages" aria-label="Quick navigation">
+                  {(['Overview', 'Members', 'Attendance', 'Reports'] as Page[])
+                    .filter((item) => allowed.includes(item))
+                    .map((item) => {
+                      const Icon = pages[item]
+                      return (
+                        <button
+                          key={item}
+                          aria-label={'Go to ' + item}
+                          aria-current={item === page ? 'page' : undefined}
+                          onClick={() => go(item)}
+                        >
+                          <Icon size={17} />
+                          {item}
+                        </button>
+                      )
+                    })}
+                  <button aria-label="More pages" onClick={() => setMenu(true)}>
+                    <Menu size={17} />
+                    More
+                  </button>
+                </nav>
+              )}
+              <main className="content" id="main-content" tabIndex={-1}>
                 {station.error && (
                   <p className="callout warning" role="alert">
                     {station.error}
@@ -462,19 +524,27 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                   </div>
                 )}
                 {page === 'Organization' || page === 'Families' ? (
-                  <Organization key={page} families={page === 'Families'} />
+                  <Organization
+                    key={page + group.version}
+                    initialGroup={group.id}
+                    families={page === 'Families'}
+                  />
                 ) : page === 'Calendar' ? (
                   <Celebrations />
                 ) : page === 'Messages' && admin ? (
                   <Suspense fallback={<p role="status">Opening messages…</p>}>
-                    <Messages />
+                    <Messages initialIds={audience} onConsumed={() => setAudience(undefined)} />
                   </Suspense>
                 ) : page === 'Administration' ? (
                   <Administration />
                 ) : page === 'Overview' ? (
                   <Overview />
                 ) : page === 'Members' ? (
-                  <Directory key={route} visitors={route.endsWith('/visitors')} />
+                  <Directory
+                    key={route}
+                    memory={directoryFilters}
+                    visitors={route.endsWith('/visitors')}
+                  />
                 ) : page === 'Attendance' ? (
                   <Attendance onKiosk={switchKiosk} />
                 ) : page === 'Services' ? (
@@ -482,27 +552,21 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
                 ) : page === 'Reports' ? (
                   <Reports section={route.split('/')[1]} serviceId={route.split('/')[2]} />
                 ) : page === 'Activity log' ? (
-                  <AuditLog />
+                  <>
+                    {admin && data.portalPending !== undefined && <RequestInbox />}
+                    <AuditLog />
+                  </>
                 ) : page === 'Follow-up' ? (
                   <Care section={route.split('/')[1]} />
                 ) : (
-                  <>
-                    <PageTitle title="My profile" />
-                    <section className="surface padded">
-                      {data.members[0] ? (
-                        <MemberProfile member={data.members[0]} />
-                      ) : (
-                        <Empty>Contact an administrator to link your profile.</Empty>
-                      )}
-                    </section>
-                  </>
+                  <MemberPortal />
                 )}
                 {data.demo && <footer>Demo workspace · Fictional records only</footer>}
               </main>
             </div>
             {panel && (
               <Suspense fallback={<div className="toast">Opening…</div>}>
-                <Panels panel={panel} />
+                <Panels panel={panel} page={page} />
               </Suspense>
             )}
             {toast && (
@@ -518,10 +582,9 @@ function Workspace({ source, station }: { source: Bootstrap; station: Station })
   )
 }
 
-function Panels({ panel: p }: { panel: Panel }) {
+function Panels({ panel: p, page }: { panel: Panel; page: Page }) {
   const { data, close, station, notify, stats, open } = useChurch()
-  const [q, setQ] = useState(''),
-    [error, setError] = useState('')
+  const [error, setError] = useState('')
   if (
     (p.type === 'task' && p.task && !data.tasks.some((task) => task.id === p.task?.id)) ||
     ((p.type === 'member' || p.type === 'card') && !stats.memberById.has(p.member.id))
@@ -589,20 +652,7 @@ function Panels({ panel: p }: { panel: Panel }) {
         <Alerts />
       </Dialog>
     )
-  if (p.type === 'search') {
-    const matches = data.members.filter((m) => memberMatches(m, q)).slice(0, 10)
-    return (
-      <Dialog title="Search members" onClose={close}>
-        <div className="stack">
-          <SearchBox value={q} onChange={setQ} placeholder="Search by name or member ID…" />
-          {matches.map((m) => (
-            <Person key={m.id} member={m} showMiddleName />
-          ))}
-          {!matches.length && <Empty>No matching members.</Empty>}
-        </div>
-      </Dialog>
-    )
-  }
+  if (p.type === 'search') return <WorkspaceSearch />
   if (p.type === 'mfa') return <MfaDialog station={station} onClose={close} />
   if (p.type === 'password')
     return <ChangePasswordDialog required={false} onClose={close} station={station} />
@@ -614,6 +664,7 @@ function Panels({ panel: p }: { panel: Panel }) {
           <p>
             {roles[data.user.role]} · {data.user.unit || data.user.id}
           </p>
+          <PreferencesForm />
           {data.demo && (
             <div className="callout">
               Local demonstration with fictional records. Use admin, attendance, pastor, care, leader or
@@ -692,26 +743,31 @@ function Panels({ panel: p }: { panel: Panel }) {
   return (
     <Dialog title="Help & support" onClose={close}>
       <div className="stack">
-        <h3>Prepare the desk</h3>
-        <p>
-          Sign in online. Open sync status and check for offline readiness. Choose today’s service under
-          Attendance. All dates and times use Lagos time.
-        </p>
-        <h3>Record a visit</h3>
-        <p>
-          Start the camera, scan a card with a connected reader, or use manual check-in. Confirm the name
-          and service. Each person can attend multiple services per day.
-        </p>
-        <h3>After an outage</h3>
-        <p>
-          Keep this tab open until all pending check-ins sync. Sign back in as the same officer after
-          expiry. Review any conflicts before clearing browser storage.
-        </p>
-        <h3>Correct an error</h3>
-        <p>
-          Open attendance history. Choose Correct on an existing row or add a missing check-in. Your
-          administrator can review requests in the activity log.
-        </p>
+        <CurrentPageHelp page={page} />
+        {['admin', 'system', 'attendance'].includes(data.user.role) && (
+          <>
+            <h3>Prepare the desk</h3>
+            <p>
+              Sign in online. Open sync status and check for offline readiness. Choose today’s service
+              under Attendance. All dates and times use Lagos time.
+            </p>
+            <h3>Record a visit</h3>
+            <p>
+              Start the camera, scan a card with a connected reader, or use manual check-in. Confirm the
+              name and service. Each person can attend multiple services per day.
+            </p>
+            <h3>After an outage</h3>
+            <p>
+              Keep this tab open until all pending check-ins sync. Sign back in as the same officer after
+              expiry. Review any conflicts before clearing browser storage.
+            </p>
+            <h3>Correct an error</h3>
+            <p>
+              Open attendance history. Choose Correct on an existing row or add a missing check-in. Your
+              administrator can review requests in the activity log.
+            </p>
+          </>
+        )}
       </div>
     </Dialog>
   )

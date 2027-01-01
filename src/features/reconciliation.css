@@ -1,0 +1,43 @@
+.reconcile-top,
+.reconcile .mini-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reconcile-metrics,
+.reconcile-counts {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.reconcile-metrics {
+  background: #eff7f3;
+  color: var(--green);
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.reconcile-metrics strong {
+  display: block;
+  font-size: 22px;
+}
+.reconcile-counts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+}
+.reconcile .check-label {
+  align-items: flex-start;
+}
+.reconcile .check-label input {
+  margin-top: 4px;
+}
+@media (max-width: 560px) {
+  .reconcile-counts {
+    grid-template-columns: 1fr;
+  }
+  .reconcile-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+}

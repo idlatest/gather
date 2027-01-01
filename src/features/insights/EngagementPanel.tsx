@@ -1,3 +1,4 @@
+import { ReportPeople } from './ReportPeople'
 import { unitNames } from '../../../shared/organization'
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, Minus } from 'lucide-react'
@@ -5,6 +6,7 @@ import type { Bootstrap } from '../../../shared/types'
 import { Button, Paginated, Person, SearchBox, useChurch } from '../../components/common'
 import {
   displayDate,
+  expectedAttendance,
   dayOffset,
   today,
   fullName,
@@ -27,7 +29,13 @@ const options = [
   'Active follow-up',
 ]
 const attended = (day: Sundays[number], row: EngagementRow) =>
-  day.date < row.member.registrationDate ? null : day.ids.has(row.member.id)
+  day.date < row.member.registrationDate
+    ? null
+    : day.ids.has(row.member.id)
+      ? true
+      : expectedAttendance(row.member, day.date)
+        ? false
+        : null
 
 function Dates({ title, days, row }: { title: string; days: Sundays; row: EngagementRow }) {
   if (!days.length) return null
@@ -42,7 +50,13 @@ function Dates({ title, days, row }: { title: string; days: Sundays; row: Engage
               <time dateTime={day.date}>{displayDate(day.date, true)}</time>
               <span>
                 {present ? <Check size={13} /> : <Minus size={13} />}
-                {present === null ? 'Before joining' : present ? 'Present' : 'No record'}
+                {present === null
+                  ? day.date < row.member.registrationDate
+                    ? 'Before joining'
+                    : 'Flexible'
+                  : present
+                    ? 'Present'
+                    : 'No record'}
               </span>
             </li>
           )
@@ -210,7 +224,10 @@ function Participation({ stats }: { stats: Summary }) {
               aria-label={key}
               aria-describedby={'eng-total-' + index}
               aria-pressed={filter === key}
-              onClick={() => setFilter(filter === key ? 'All patterns' : key)}
+              onClick={() => {
+                setQuery('')
+                setFilter(filter === key ? 'All patterns' : key)
+              }}
             >
               <span>{key}</span>
               <strong id={'eng-total-' + index}>{ready ? counts[key] : '—'}</strong>
@@ -240,8 +257,8 @@ function Participation({ stats }: { stats: Summary }) {
           <summary>How scores work</summary>
           <p>
             Only confirmed records before today count. Sunday services on the same date count once. Dates
-            without any check-ins are skipped. Visitors, transfers, exits and members on leave are
-            excluded. Newer members need six dates since joining.
+            without any check-ins are skipped. Visitors, transfers, exits, flexible schedules and members
+            on leave are excluded. Newer members need six dates since joining.
           </p>
           <p>
             Declining means at least 8 of 12 earlier Sundays, then 1 or 2 of 6. Zero of 6 is extended
@@ -265,6 +282,21 @@ function Participation({ stats }: { stats: Summary }) {
             <option key={option}>{option}</option>
           ))}
         </select>
+        <ReportPeople
+          title="Engagement selection"
+          label="Select people by attendance pattern"
+          context={filter + ' · Review individual circumstances before assigning care.'}
+          disabled={!matches.length}
+          people={() =>
+            matches.map((row) => ({
+              member: row.member,
+              category: row.pattern,
+              detail: row.assigned?.status,
+            }))
+          }
+        >
+          Select people
+        </ReportPeople>
         <small role="status">
           {matches.length} {matches.length === 1 ? 'member' : 'members'}
         </small>

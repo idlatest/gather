@@ -32,6 +32,11 @@ const known = new Set([
   'SETUP_CODE',
   'GATHER_MESSAGE_URL',
   'GATHER_MESSAGE_TOKEN',
+  'GATHER_MESSAGE_RATES',
+  'GATHER_MESSAGE_LIMIT',
+  'GATHER_RECEIPT_TOKEN',
+  'GATHER_PORTAL_ACTIVATION',
+  'GATHER_PORTAL_REGISTRATION',
 ])
 
 class CheckFailed extends Error {}
@@ -125,12 +130,43 @@ function validate(settings, flags) {
     !endpoint || validHost(endpoint, flags.rehearsal),
     'Use an HTTPS GATHER_MESSAGE_URL without credentials, a query, a fragment or a placeholder host.',
   )
+  const {
+    GATHER_MESSAGE_RATES: rates,
+    GATHER_MESSAGE_LIMIT: limit,
+    GATHER_RECEIPT_TOKEN: receipt,
+  } = settings
+  for (const key of ['GATHER_PORTAL_ACTIVATION', 'GATHER_PORTAL_REGISTRATION'])
+    check(
+      !settings[key] || ['true', 'false'].includes(settings[key]),
+      'Choose true or false for ' + key + '.',
+    )
+  check(
+    !(settings.GATHER_PORTAL_ACTIVATION === 'true' || receipt) || token,
+    'Activation and provider receipts require a messaging gateway.',
+  )
+  check(
+    !limit || (rates && Number.isFinite(Number(limit)) && Number(limit) > 0),
+    'Provide rates and a positive GATHER_MESSAGE_LIMIT.',
+  )
+  if (rates) {
+    let value
+    try {
+      value = JSON.parse(rates)
+    } catch {}
+    check(
+      value &&
+        Object.keys(value).length === 3 &&
+        ['SMS', 'WhatsApp', 'Email'].every((c) => Number.isFinite(value[c]) && value[c] >= 0),
+      'Check GATHER_MESSAGE_RATES. Provide nonnegative SMS, WhatsApp and Email prices.',
+    )
+  }
   const seen = new Set()
   for (const key of [
     ...credentials,
     'QR_SECRET',
     ...(setup ? ['SETUP_CODE'] : []),
     ...(token ? ['GATHER_MESSAGE_TOKEN'] : []),
+    ...(receipt ? ['GATHER_RECEIPT_TOKEN'] : []),
   ]) {
     const value = settings[key]
     check(
